@@ -1,0 +1,18 @@
+IdiotGame - Third-Party Free Commercial Assets (CC0 1.0 Public Domain)
+======================================================================
+
+All downloaded assets below are licensed under CC0 1.0 Universal (Public Domain),
+free for commercial and non-commercial use without attribution required:
+
+1. Background Music (assets/audio/bgm_dungeon.ogg)
+   - Source: https://opengameart.org/content/dungeon-theme-0
+   - File: dungeon_0.ogg
+   - License: CC0 1.0 Universal
+
+2. RPG Sound Effects (assets/audio/sfx/*.ogg)
+   - Source: https://opengameart.org/content/80-cc0-rpg-sfx
+   - Pack: 80-CC0-RPG-SFX_0.zip
+   - Files used: blade_01.ogg, book_01.ogg, chain_01.ogg, creature_die_01.ogg,
+     creature_roar_01.ogg, item_gem_01.ogg, item_wood_01.ogg, lock_01.ogg,
+     spell_01.ogg, spell_fire_01.ogg
+   - License: CC0 1.0 Universal
