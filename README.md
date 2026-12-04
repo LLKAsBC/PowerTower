@@ -43,9 +43,9 @@
 
 ### 直接游玩
 前往本仓库右侧的 **Releases（发行版）** 页面下载对应平台安装包：
-- **Windows (x86_64)**：`PowerTower-v1.0.0-windows-x86_64.exe`（双击直接运行）
-- **Linux (x86_64)**：`PowerTower-v1.0.0-linux-x86_64`（赋予可执行权限后运行）
-- **Android (arm64)**：`PowerTower-v1.0.0-android-arm64.apk`（直接安装）
+- **Windows (x86_64)**：`PowerTower-v1.0.1-windows-x86_64.exe`（双击直接运行）
+- **Linux (x86_64)**：`PowerTower-v1.0.1-linux-x86_64`（赋予可执行权限后运行）
+- **Android (arm64)**：`PowerTower-v1.0.1-android-arm64.apk`（直接安装）
 
 ### 从源码运行
 1. 安装 **Godot Engine 4.7+**。

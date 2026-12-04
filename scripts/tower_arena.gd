@@ -9,6 +9,28 @@ signal board_updated()
 
 const MAX_VISIBLE_ROWS := 5
 
+const SPRITE_PATHS := {
+	"hero_idle": "res://assets/sprites/units/hero_idle.png",
+	"enemy_imp": "res://assets/sprites/units/enemy_imp.png",
+	"enemy_orc": "res://assets/sprites/units/enemy_orc.png",
+	"enemy_abyss_knight": "res://assets/sprites/units/enemy_abyss_knight.png",
+	"enemy_grow_beast": "res://assets/sprites/units/enemy_grow_beast.png",
+	"enemy_boss": "res://assets/sprites/units/enemy_boss.png",
+	"item_potion_add": "res://assets/sprites/items/item_potion_add.png",
+	"item_sacred_sword": "res://assets/sprites/items/item_sacred_sword.png",
+	"trap_curse_sub": "res://assets/sprites/items/trap_curse_sub.png",
+	"trap_void_div": "res://assets/sprites/items/trap_void_div.png",
+	"overlay_sealed_chain": "res://assets/sprites/overlays/overlay_sealed_chain.png",
+	"overlay_fog_room": "res://assets/sprites/overlays/overlay_fog_room.png",
+	"bg_twilight_sky": "res://assets/sprites/env/bg_twilight_sky.png",
+	"ground_terrace": "res://assets/sprites/env/ground_terrace.png",
+	"tower_hero_pedestal": "res://assets/sprites/env/tower_hero_pedestal.png",
+	"tower_room_bg": "res://assets/sprites/env/tower_room_bg.png",
+	"tower_room_cleared": "res://assets/sprites/env/tower_room_cleared.png",
+	"tower_top_battlement": "res://assets/sprites/env/tower_top_battlement.png",
+	"vfx_sword_slash": "res://assets/sprites/vfx/vfx_sword_slash.png",
+}
+
 var ui_font: Font
 var sfx: SfxManager
 
@@ -27,6 +49,9 @@ var is_ended: bool = false
 var is_dead: bool = false
 var last_death_reason: String = ""
 
+# Loaded textures
+var _tex: Dictionary = {}
+
 # Animation & scroll state
 var _time: float = 0.0
 var _visual_collapse: Array[float] = []
@@ -41,6 +66,7 @@ var _pending_target: Vector2i = Vector2i(-1, -1)
 var _hero_draw_pos: Vector2 = Vector2.ZERO
 var _hero_pop: float = 0.0
 var _hero_facing: float = 1.0
+var _death_t: float = 0.0
 
 var _shake_amp: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
@@ -64,27 +90,45 @@ var _slashes: Array = []
 
 
 func _ready() -> void:
+	_load_sprites()
 	_init_ambient()
+
+
+func _load_sprites() -> void:
+	_tex.clear()
+	for key_v in SPRITE_PATHS.keys():
+		var key: String = str(key_v)
+		var path: String = SPRITE_PATHS[key]
+		if ResourceLoader.exists(path):
+			var res := load(path)
+			if res is Texture2D:
+				_tex[key] = res
+
+
+func _get_tex(key: String) -> Texture2D:
+	if _tex.has(key):
+		return _tex[key] as Texture2D
+	return null
 
 
 func _init_ambient() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261128
 	_stars.clear()
-	for i in range(55):
+	for i in range(42):
 		_stars.append({
-			"pos": Vector2(rng.randf_range(0.0, 1280.0), rng.randf_range(0.0, 380.0)),
-			"r": rng.randf_range(1.0, 2.4),
+			"pos": Vector2(rng.randf_range(0.0, 1280.0), rng.randf_range(0.0, 320.0)),
+			"r": rng.randf_range(1.0, 2.2),
 			"phase": rng.randf_range(0.0, TAU),
 			"speed": rng.randf_range(1.0, 3.0),
 		})
 	_embers.clear()
-	for i in range(28):
+	for i in range(26):
 		_embers.append({
 			"pos": Vector2(rng.randf_range(0.0, 1280.0), rng.randf_range(100.0, 720.0)),
 			"vy": rng.randf_range(-18.0, -45.0),
 			"vx": rng.randf_range(-12.0, 12.0),
-			"r": rng.randf_range(1.5, 3.2),
+			"r": rng.randf_range(1.5, 3.0),
 			"phase": rng.randf_range(0.0, TAU),
 		})
 
@@ -120,6 +164,7 @@ func load_level(lvl: Dictionary, fog: bool = false, fog_floors: int = 2) -> void
 	_hovered_room = Vector2i(-1, -1)
 	_hero_pop = 0.0
 	_hero_facing = 1.0
+	_death_t = 1.0 if is_dead else 0.0
 	_scroll_floors = 0.0
 	_target_scroll_floors = 0.0
 	_particles.clear()
@@ -167,6 +212,7 @@ func load_from_checkpoint(lvl: Dictionary, board_state: Dictionary, fog: bool, f
 	_hovered_room = Vector2i(-1, -1)
 	_hero_pop = 0.0
 	_hero_facing = 1.0
+	_death_t = 1.0 if is_dead else 0.0
 	_scroll_floors = 0.0
 	_target_scroll_floors = 0.0
 	_particles.clear()
@@ -196,7 +242,6 @@ func load_from_checkpoint(lvl: Dictionary, board_state: Dictionary, fog: bool, f
 		if typeof(saved_col) == TYPE_ARRAY and ti < (saved_col as Array).size():
 			col_val = int(saved_col[ti])
 		else:
-			# Infer collapse from highest cleared floor in older checkpoints
 			for fi in range(towers[ti].size()):
 				if bool(towers[ti][fi].get("cleared", false)):
 					col_val = maxi(col_val, fi)
@@ -386,7 +431,7 @@ func _recompute_layout() -> void:
 		max_visible_h = maxi(max_visible_h, mini(MAX_VISIBLE_ROWS, towers[ti].size() - col))
 	var rows_for_sizing := clampi(max_visible_h, 4, MAX_VISIBLE_ROWS)
 
-	var floor_h: float = minf(114.0, (avail_h - 32.0) / float(rows_for_sizing))
+	var floor_h: float = minf(114.0, (avail_h - 36.0) / float(rows_for_sizing))
 	_unit_scale = clampf(floor_h / 114.0, 0.80, 1.0)
 
 	var room_w: float = 196.0
@@ -433,17 +478,16 @@ func _recompute_layout() -> void:
 
 func _get_hero_anchor(room_coord: Vector2i) -> Vector2:
 	if room_coord.x < 0:
-		return Vector2(_hero_pedestal_rect.get_center().x, _hero_pedestal_rect.end.y - 11.0 * _unit_scale)
+		return Vector2(_hero_pedestal_rect.get_center().x, _hero_pedestal_rect.end.y - 8.0 * _unit_scale)
 	if _room_rects.has(room_coord):
 		var r: Rect2 = _room_rects[room_coord]
-		return Vector2(r.get_center().x, r.end.y - 10.0 * _unit_scale)
-	return Vector2(200.0, _ground_y - 11.0)
+		return Vector2(r.get_center().x, r.end.y - 8.0 * _unit_scale)
+	return Vector2(200.0, _ground_y - 8.0)
 
 
 func _process(delta: float) -> void:
 	_time += delta
 
-	# Smooth tower descent interpolation
 	var col_changed := false
 	for ti in range(mini(tower_collapse.size(), _visual_collapse.size())):
 		var target_c := float(tower_collapse[ti])
@@ -455,7 +499,6 @@ func _process(delta: float) -> void:
 			_visual_collapse[ti] = target_c
 			col_changed = true
 
-	# Smooth scroll interpolation for tall towers
 	var max_sc := _max_scroll_floors()
 	_target_scroll_floors = clampf(_target_scroll_floors, 0.0, max_sc)
 	if absf(_target_scroll_floors - _scroll_floors) > 0.002:
@@ -470,7 +513,6 @@ func _process(delta: float) -> void:
 		if not _animating and not is_dead:
 			_hero_draw_pos = _get_hero_anchor(hero_room)
 
-	# Embers drift
 	var vp := get_viewport_rect().size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
@@ -485,6 +527,11 @@ func _process(delta: float) -> void:
 
 	if _hero_pop > 0.0:
 		_hero_pop = maxf(0.0, _hero_pop - delta * 2.8)
+
+	if is_dead:
+		_death_t = minf(1.0, _death_t + delta * 4.2)
+	else:
+		_death_t = 0.0
 
 	for t_arr in towers:
 		for r in t_arr:
@@ -573,7 +620,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _hit_test_room(pos: Vector2) -> Vector2i:
-	# Reject clicks below ground or in HUD header
 	if pos.y > _ground_y or pos.y < _top_clip_y - 8.0:
 		return Vector2i(-1, -1)
 	for coord_v in _room_rects.keys():
@@ -628,12 +674,10 @@ func _try_enter_room(coord: Vector2i) -> void:
 		_spawn_floater(r.get_center(), "需先清空楼下!", Color(1.0, 0.78, 0.3))
 		return
 
-	# Snap scroll back to ground level when making a move
 	_target_scroll_floors = 0.0
 	_scroll_floors = 0.0
 	_recompute_layout()
 
-	# Push undo snapshot (including tower_collapse!) before committing
 	var col_snap: Array = []
 	for c in tower_collapse:
 		col_snap.append(c)
@@ -786,8 +830,6 @@ func _resolve_room_entry(coord: Vector2i) -> void:
 
 	steps += 1
 
-	# Tower Collapse Mechanic:
-	# Floor 0 stays at ground level; every climb to floor f > 0 sinks the tower so the hero is at visual row 0!
 	if t < tower_collapse.size() and f > tower_collapse[t]:
 		tower_collapse[t] = f
 		if t < _tower_x.size():
@@ -873,15 +915,15 @@ func _spawn_slash(pos: Vector2, col: Color) -> void:
 	_slashes.append({
 		"pos": pos,
 		"col": col,
-		"life": 0.22,
-		"max_life": 0.22,
-		"ang": randf_range(-0.5, 0.5),
+		"life": 0.26,
+		"max_life": 0.26,
+		"ang": randf_range(-0.6, 0.6),
 	})
 
 
 func _draw() -> void:
 	var vp := get_viewport_rect().size
-	if vp.x < 100.0:
+	if vp.x < 100.0 or vp.y < 100.0:
 		vp = Vector2(1280.0, 720.0)
 
 	draw_set_transform(_shake_offset, 0.0, Vector2.ONE)
@@ -899,16 +941,13 @@ func _draw() -> void:
 	if not _animating and not is_dead:
 		_hero_draw_pos = _get_hero_anchor(hero_room)
 
-	# Draw towers FIRST so floors sinking below _ground_y get masked cleanly by the ground terrace!
 	for t_idx in range(towers.size()):
 		_draw_tower(t_idx)
 
-	# Draw ground terrace OVER sunken tower bottoms, then tower captions & pedestal
 	_draw_ground_terrace(vp)
 	_draw_tower_labels()
 	_draw_hero_pedestal()
 
-	# Hover dashed arc from hero to target room
 	if not _animating and not is_ended and _hovered_room.x >= 0:
 		if _hovered_room.x < towers.size() and _hovered_room.y < towers[_hovered_room.x].size():
 			var hr: Dictionary = towers[_hovered_room.x][_hovered_room.y]
@@ -917,10 +956,8 @@ func _draw() -> void:
 				if target_center.y >= _top_clip_y and target_center.y <= _ground_y:
 					_draw_attack_arc(_hero_draw_pos + Vector2(0, -34 * _unit_scale), target_center)
 
-	# Draw Hero on top
 	_draw_hero_character(_hero_draw_pos)
 
-	# Draw VFX & Embers
 	_draw_slashes()
 	_draw_particles()
 	_draw_floaters()
@@ -930,6 +967,21 @@ func _draw() -> void:
 
 
 func _draw_backdrop_sky(vp: Vector2) -> void:
+	var bg_tex := _get_tex("bg_twilight_sky")
+	if bg_tex != null:
+		var tex_s := bg_tex.get_size()
+		var scale_f := maxf(vp.x / maxf(1.0, tex_s.x), vp.y / maxf(1.0, tex_s.y))
+		var draw_s := tex_s * scale_f
+		var offset := (vp - draw_s) * 0.5
+		draw_texture_rect(bg_tex, Rect2(offset, draw_s), false, Color(0.76, 0.76, 0.84, 1.0))
+		# Subtle dark atmosphere overlay so foreground towers & HUD stay ultra legible
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.05, 0.05, 0.11, 0.24))
+		for s in _stars:
+			var a := 0.22 + 0.45 * (0.5 + 0.5 * sin(_time * float(s["speed"]) + float(s["phase"])))
+			draw_circle(s["pos"], float(s["r"]), Color(0.95, 0.96, 1.0, a))
+		return
+
+	# Procedural fallback
 	var bands := 14
 	var top_col := Color(0.06, 0.08, 0.16)
 	var mid_col := Color(0.13, 0.11, 0.24)
@@ -950,23 +1002,19 @@ func _draw_backdrop_sky(vp: Vector2) -> void:
 		var a := 0.3 + 0.55 * (0.5 + 0.5 * sin(_time * float(s["speed"]) + float(s["phase"])))
 		draw_circle(s["pos"], float(s["r"]), Color(0.95, 0.96, 1.0, a))
 
-	var ridge := PackedVector2Array([
-		Vector2(0, vp.y),
-		Vector2(0, _ground_y - 95),
-		Vector2(170, _ground_y - 165),
-		Vector2(340, _ground_y - 110),
-		Vector2(540, _ground_y - 190),
-		Vector2(760, _ground_y - 125),
-		Vector2(980, _ground_y - 180),
-		Vector2(1170, _ground_y - 135),
-		Vector2(vp.x, _ground_y - 155),
-		Vector2(vp.x, vp.y),
-	])
-	draw_colored_polygon(ridge, Color(0.09, 0.08, 0.16, 0.88))
-
 
 func _draw_ground_terrace(vp: Vector2) -> void:
-	draw_rect(Rect2(0.0, _ground_y, vp.x, vp.y - _ground_y + 40.0), Color(0.11, 0.10, 0.15))
+	var g_h := maxf(100.0, vp.y - _ground_y + 40.0)
+	var ground_tex := _get_tex("ground_terrace")
+	if ground_tex != null:
+		# Flip vertically so the flat stone top ledge sits cleanly along _ground_y
+		draw_set_transform(_shake_offset + Vector2(0.0, _ground_y + g_h), 0.0, Vector2(1.0, -1.0))
+		draw_texture_rect(ground_tex, Rect2(0.0, 0.0, vp.x, g_h), false, Color(0.76, 0.74, 0.84, 1.0))
+		draw_set_transform(_shake_offset, 0.0, Vector2.ONE)
+		draw_rect(Rect2(0.0, _ground_y, vp.x, g_h), Color(0.05, 0.05, 0.10, 0.42))
+		draw_line(Vector2(0.0, _ground_y), Vector2(vp.x, _ground_y), Color(0.70, 0.64, 0.82, 0.72), 2.0)
+		return
+	draw_rect(Rect2(0.0, _ground_y, vp.x, g_h), Color(0.11, 0.10, 0.15))
 	draw_rect(Rect2(0.0, _ground_y, vp.x, 7.0), Color(0.28, 0.25, 0.34))
 	draw_line(Vector2(0.0, _ground_y), Vector2(vp.x, _ground_y), Color(0.52, 0.46, 0.60, 0.7), 2.0)
 
@@ -979,32 +1027,50 @@ func _draw_embers() -> void:
 
 func _draw_demo_silhouettes(vp: Vector2) -> void:
 	_unit_scale = 1.0
-	var left_r := Rect2(80, _ground_y - 310, 170, 310)
-	var right_r := Rect2(vp.x - 250, _ground_y - 360, 170, 360)
-	for r in [left_r, right_r]:
-		draw_rect(r, Color(0.15, 0.14, 0.22, 0.92))
-		draw_rect(r, Color(0.32, 0.28, 0.42, 0.8), false, 3.0)
-		_draw_battlements(r, Color(0.19, 0.18, 0.27), Color(0.38, 0.34, 0.48))
-	_draw_hero_character(Vector2(left_r.get_center().x, _ground_y - 16), true, 1)
-	_draw_enemy_boss(Vector2(right_r.get_center().x, _ground_y - 16), 999, true)
+	var left_r := Rect2(74, _ground_y - 310, 186, 310)
+	var right_r := Rect2(vp.x - 260, _ground_y - 360, 186, 360)
+	var room_tex := _get_tex("tower_room_bg")
+	var bat_tex := _get_tex("tower_top_battlement")
+
+	var demo_rects: Array[Rect2] = [left_r, right_r]
+	for r: Rect2 in demo_rects:
+		draw_rect(Rect2(r.position + Vector2(8, 6), r.size), Color(0, 0, 0, 0.42))
+		draw_rect(r, Color(0.14, 0.12, 0.20, 0.95))
+		if room_tex != null:
+			var floors := 3
+			var fh: float = r.size.y / float(floors)
+			for fi in range(floors):
+				var fr := Rect2(r.position.x + 8, r.end.y - float(fi + 1) * fh + 4, r.size.x - 16, fh - 8)
+				draw_texture_rect(room_tex, fr, false, Color(0.62, 0.60, 0.72, 0.9))
+		draw_rect(r, Color(0.42, 0.36, 0.54, 0.85), false, 3.0)
+		if bat_tex != null:
+			var bw: float = r.size.x + 22.0
+			var bh: float = bw * (112.0 / 384.0)
+			draw_texture_rect(bat_tex, Rect2(r.get_center().x - bw * 0.5, r.position.y - bh + 10.0, bw, bh), false)
+		else:
+			_draw_battlements(r, Color(0.19, 0.18, 0.27), Color(0.38, 0.34, 0.48))
+
+	_draw_hero_character(Vector2(left_r.get_center().x, _ground_y - 12), true, 1)
+	_draw_enemy_boss(Vector2(right_r.get_center().x, _ground_y - 12), 999, true)
 
 
 func _draw_hero_pedestal() -> void:
 	var r := _hero_pedestal_rect
+	var ped_tex := _get_tex("tower_hero_pedestal")
+	if ped_tex != null:
+		var pw := r.size.x * 1.24
+		var ph := pw * (240.0 / 320.0)
+		var pr := Rect2(r.get_center().x - pw * 0.5, _ground_y - ph + 4.0, pw, ph)
+		draw_texture_rect(ped_tex, pr, false, Color(0.76, 0.80, 0.96, 1.0))
+		_draw_centered_text(Vector2(r.get_center().x, _ground_y + 18), "勇者起点", 14, Color(0.76, 0.88, 1.0, 0.95))
+		return
+
 	draw_rect(Rect2(r.position.x + 8, r.position.y + 8, r.size.x, r.size.y), Color(0, 0, 0, 0.38))
 	draw_rect(r, Color(0.16, 0.20, 0.32))
 	var inner := r.grow_individual(-12, -12, -12, -6)
 	draw_rect(inner, Color(0.10, 0.14, 0.24))
 	draw_rect(r, Color(0.38, 0.56, 0.84), false, 3.0)
 	_draw_battlements(r, Color(0.20, 0.26, 0.40), Color(0.42, 0.60, 0.88))
-	var pole := Vector2(r.get_center().x, r.position.y - 14)
-	draw_line(pole, pole + Vector2(0, -28), Color(0.75, 0.8, 0.9), 2.5)
-	var wave := sin(_time * 4.5) * 4.0
-	draw_colored_polygon(PackedVector2Array([
-		pole + Vector2(1, -28),
-		pole + Vector2(24, -21 + wave),
-		pole + Vector2(1, -14),
-	]), Color(0.24, 0.56, 0.96))
 	_draw_centered_text(Vector2(r.get_center().x, r.end.y + 18), "勇者起点", 14, Color(0.66, 0.82, 1.0, 0.9))
 
 
@@ -1018,7 +1084,6 @@ func _draw_tower(t_idx: int) -> void:
 	var floor_h := _room_size.y
 	var vis_col := _visual_collapse[t_idx] if t_idx < _visual_collapse.size() else 0.0
 
-	# Determine visible floor window
 	var top_floor_idx := tower.size() - 1
 	var top_v_row := float(top_floor_idx) - vis_col - _scroll_floors
 	var top_visible := top_v_row < float(MAX_VISIBLE_ROWS) - 0.15
@@ -1026,12 +1091,9 @@ func _draw_tower(t_idx: int) -> void:
 	var visible_top_y := maxf(_top_clip_y - 2.0, _ground_y - (top_v_row + 1.0) * floor_h)
 	var shell_rect := Rect2(cur_x, visible_top_y, room_w, _ground_y - visible_top_y)
 
-	# Drop shadow
-	draw_rect(Rect2(shell_rect.position.x + 10, shell_rect.position.y + 8, shell_rect.size.x, shell_rect.size.y), Color(0, 0, 0, 0.42))
-	# Outer stone shell
-	draw_rect(shell_rect, Color(0.21, 0.18, 0.24))
+	draw_rect(Rect2(shell_rect.position.x + 10, shell_rect.position.y + 8, shell_rect.size.x, shell_rect.size.y), Color(0, 0, 0, 0.46))
+	draw_rect(shell_rect, Color(0.16, 0.14, 0.20))
 
-	# Draw floors in visible range (plus sinking floor right below ground!)
 	for f_idx in range(tower.size()):
 		var v_row := float(f_idx) - vis_col - _scroll_floors
 		if v_row < -1.05:
@@ -1043,20 +1105,24 @@ func _draw_tower(t_idx: int) -> void:
 		var room: Dictionary = tower[f_idx]
 		_draw_room(coord, rect, room)
 
-	# Outer stone pillar border
-	draw_rect(shell_rect, Color(0.44, 0.38, 0.48), false, 3.0)
+	draw_rect(shell_rect, Color(0.46, 0.40, 0.54), false, 3.0)
 
-	# Battlements & flag if top of tower is visible; else show "more floors above" cap!
 	if top_visible:
-		_draw_battlements(shell_rect, Color(0.25, 0.21, 0.28), Color(0.46, 0.38, 0.48))
-		var pole := Vector2(shell_rect.get_center().x, shell_rect.position.y - 14)
-		draw_line(pole, pole + Vector2(0, -24), Color(0.7, 0.64, 0.68), 2.5)
-		var wave := sin(_time * 4.0 + float(t_idx)) * 4.0
-		draw_colored_polygon(PackedVector2Array([
-			pole + Vector2(1, -24),
-			pole + Vector2(22, -18 + wave),
-			pole + Vector2(1, -12),
-		]), Color(0.84, 0.22, 0.26))
+		var bat_tex := _get_tex("tower_top_battlement")
+		if bat_tex != null:
+			var bw := shell_rect.size.x + 24.0
+			var bh := bw * (112.0 / 384.0)
+			draw_texture_rect(bat_tex, Rect2(shell_rect.get_center().x - bw * 0.5, shell_rect.position.y - bh + 8.0, bw, bh), false)
+		else:
+			_draw_battlements(shell_rect, Color(0.25, 0.21, 0.28), Color(0.46, 0.38, 0.48))
+			var pole := Vector2(shell_rect.get_center().x, shell_rect.position.y - 14)
+			draw_line(pole, pole + Vector2(0, -24), Color(0.7, 0.64, 0.68), 2.5)
+			var wave := sin(_time * 4.0 + float(t_idx)) * 4.0
+			draw_colored_polygon(PackedVector2Array([
+				pole + Vector2(1, -24),
+				pole + Vector2(22, -18 + wave),
+				pole + Vector2(1, -12),
+			]), Color(0.84, 0.22, 0.26))
 	else:
 		var hidden_above := maxi(1, int(ceil(top_v_row - float(MAX_VISIBLE_ROWS) + 1.0)))
 		var cap_r := Rect2(cur_x - 2, visible_top_y - 14, room_w + 4, 24)
@@ -1083,7 +1149,7 @@ func _draw_tower_labels() -> void:
 		var status_txt := "%s (%d/%d层)" % [base_name, cleared_cnt, tower.size()]
 		if col > 0:
 			status_txt = "%s · 已登%d/%d层" % [base_name, cleared_cnt, tower.size()]
-		_draw_centered_text(Vector2(cx, _ground_y + 18), status_txt, 13, Color(0.84, 0.78, 0.92, 0.90))
+		_draw_centered_text(Vector2(cx, _ground_y + 18), status_txt, 13, Color(0.92, 0.88, 0.98, 0.95))
 
 
 func _draw_battlements(r: Rect2, fill_col: Color, border_col: Color) -> void:
@@ -1104,66 +1170,77 @@ func _draw_room(coord: Vector2i, rect: Rect2, room: Dictionary) -> void:
 	var visible := is_room_visible(coord.x, coord.y)
 	var locked := is_room_locked(coord.x, coord.y)
 	var hovered := (_hovered_room == coord) and not cleared and not is_ended
-	var inner := rect.grow_individual(-9, -6, -9, -5)
+	var inner := rect.grow_individual(-7, -5, -7, -4)
 
 	# Fog-of-war shrouded room (Hard / Hell mode)
 	if not visible:
-		draw_rect(inner, Color(0.08, 0.08, 0.14, 0.98))
+		draw_rect(inner, Color(0.12, 0.10, 0.20, 0.98))
+		var fog_tex := _get_tex("overlay_fog_room")
 		var cx := inner.get_center().x
 		var cy := inner.get_center().y
-		for k in range(3):
-			var drift := sin(_time * (1.2 + float(k) * 0.4) + float(coord.x * 5 + coord.y * 11 + k * 2)) * (inner.size.x * 0.18)
-			var ry := cy + float(k - 1) * (inner.size.y * 0.18)
-			_draw_oval(Vector2(cx + drift, ry), inner.size.x * 0.34, inner.size.y * 0.22, Color(0.24, 0.26, 0.42, 0.20))
-		draw_rect(inner, Color(0.32, 0.34, 0.52, 0.55), false, 2.0)
+		if fog_tex != null:
+			var pulse_a := 0.80 + 0.12 * sin(_time * 2.2 + float(coord.x * 5 + coord.y * 11))
+			draw_texture_rect(fog_tex, inner, false, Color(0.76, 0.72, 0.94, pulse_a))
+			draw_rect(inner, Color(0.05, 0.04, 0.12, 0.36))
+		else:
+			for k in range(3):
+				var drift := sin(_time * (1.2 + float(k) * 0.4) + float(coord.x * 5 + coord.y * 11 + k * 2)) * (inner.size.x * 0.18)
+				var ry := cy + float(k - 1) * (inner.size.y * 0.18)
+				_draw_oval(Vector2(cx + drift, ry), inner.size.x * 0.34, inner.size.y * 0.22, Color(0.24, 0.26, 0.42, 0.20))
+		draw_rect(inner, Color(0.40, 0.38, 0.62, 0.72), false, 2.0)
 		draw_line(Vector2(rect.position.x, rect.end.y), Vector2(rect.end.x, rect.end.y), Color(0.36, 0.31, 0.42), 4.0)
-		_draw_centered_text(Vector2(cx, cy - 6), "?", int(round(28.0 * _unit_scale)), Color(0.66, 0.72, 0.92, 0.85))
-		_draw_centered_text(Vector2(cx, cy + 18 * _unit_scale), "未知区域", 12, Color(0.55, 0.60, 0.78, 0.78))
-		_draw_floor_badge(inner, coord.y + 1, Color(0.55, 0.60, 0.78, 0.65))
+		_draw_centered_text(Vector2(cx, cy - 6), "?", int(round(28.0 * _unit_scale)), Color(0.92, 0.90, 1.0, 0.92))
+		_draw_centered_text(Vector2(cx, cy + 18 * _unit_scale), "未知区域", 12, Color(0.82, 0.82, 0.96, 0.88))
+		_draw_floor_badge(inner, coord.y + 1, Color(0.76, 0.78, 0.95, 0.8))
 		if hovered:
-			draw_rect(inner.grow(2.0), Color(0.58, 0.66, 0.92, 0.7), false, 2.5)
+			draw_rect(inner.grow(2.0), Color(0.68, 0.72, 1.0, 0.82), false, 2.5)
 		return
 
 	var rtype: String = room["type"]
 	var val: int = int(room["cur_val"])
 
-	var bg_col := Color(0.14, 0.12, 0.18)
-	if cleared:
-		bg_col = Color(0.12, 0.18, 0.20, 0.9)
-	elif rtype == "boss":
-		bg_col = Color(0.24, 0.10, 0.14)
-	elif rtype == "buff_mul":
-		bg_col = Color(0.22, 0.18, 0.10)
-	elif rtype == "buff_add":
-		bg_col = Color(0.10, 0.20, 0.18)
-	elif rtype == "trap_sub" or rtype == "trap_div":
-		bg_col = Color(0.18, 0.10, 0.24)
-	elif rtype == "grow_enemy":
-		bg_col = Color(0.24, 0.13, 0.10)
-
-	draw_rect(inner, bg_col)
-
-	var arch_w := inner.size.x * 0.44
-	var arch_h := inner.size.y * 0.56
-	var arch_x := inner.get_center().x - arch_w * 0.5
-	var arch_y := inner.end.y - arch_h
-	draw_rect(Rect2(arch_x, arch_y + arch_w * 0.35, arch_w, arch_h - arch_w * 0.35), Color(0, 0, 0, 0.22))
-	draw_circle(Vector2(inner.get_center().x, arch_y + arch_w * 0.35), arch_w * 0.5, Color(0, 0, 0, 0.22))
-
-	if not cleared:
-		var torch_p := Vector2(inner.position.x + 12, inner.position.y + 18)
-		var flick := 0.8 + 0.2 * sin(_time * 14.0 + float(coord.x * 7 + coord.y * 13))
-		draw_line(torch_p, torch_p + Vector2(0, 10), Color(0.45, 0.30, 0.18), 3.0)
-		draw_circle(torch_p + Vector2(0, -2), 9.0 * flick, Color(1.0, 0.58, 0.15, 0.14))
-		draw_circle(torch_p + Vector2(0, -2), 3.5 * flick, Color(1.0, 0.82, 0.30, 0.92))
+	# Room backdrop texture or procedural fallback
+	var room_tex := _get_tex("tower_room_cleared") if cleared else _get_tex("tower_room_bg")
+	if room_tex != null:
+		var tint := Color(0.86, 0.86, 0.94, 1.0)
+		if cleared:
+			tint = Color(0.76, 0.84, 0.92, 0.95)
+		elif rtype == "boss":
+			tint = Color(1.0, 0.66, 0.70, 1.0)
+		elif rtype == "buff_mul":
+			tint = Color(1.0, 0.92, 0.68, 1.0)
+		elif rtype == "buff_add":
+			tint = Color(0.72, 0.98, 0.88, 1.0)
+		elif rtype == "trap_sub" or rtype == "trap_div":
+			tint = Color(0.84, 0.68, 1.0, 1.0)
+		elif rtype == "grow_enemy":
+			tint = Color(1.0, 0.76, 0.62, 1.0)
+		draw_texture_rect(room_tex, inner, false, tint)
+		# Soft dark scrim so foreground sprites & numbers always stand out crisply
+		draw_rect(inner, Color(0.05, 0.05, 0.10, 0.28 if not cleared else 0.32))
+	else:
+		var bg_col := Color(0.14, 0.12, 0.18)
+		if cleared:
+			bg_col = Color(0.12, 0.18, 0.20, 0.9)
+		elif rtype == "boss":
+			bg_col = Color(0.24, 0.10, 0.14)
+		elif rtype == "buff_mul":
+			bg_col = Color(0.22, 0.18, 0.10)
+		elif rtype == "buff_add":
+			bg_col = Color(0.10, 0.20, 0.18)
+		elif rtype == "trap_sub" or rtype == "trap_div":
+			bg_col = Color(0.18, 0.10, 0.24)
+		elif rtype == "grow_enemy":
+			bg_col = Color(0.24, 0.13, 0.10)
+		draw_rect(inner, bg_col)
 
 	draw_line(Vector2(rect.position.x, rect.end.y), Vector2(rect.end.x, rect.end.y), Color(0.36, 0.31, 0.42), 4.0)
-	_draw_floor_badge(inner, coord.y + 1, Color(0.84, 0.82, 0.92, 0.52))
+	_draw_floor_badge(inner, coord.y + 1, Color(0.92, 0.90, 0.98, 0.72))
 
-	var foot_pos := Vector2(rect.get_center().x, rect.end.y - 9.0 * _unit_scale)
+	var foot_pos := Vector2(rect.get_center().x, rect.end.y - 7.0 * _unit_scale)
 	if cleared:
 		if hero_room != coord:
-			_draw_centered_text(rect.get_center(), "已清空", 14, Color(0.48, 0.78, 0.65, 0.48))
+			_draw_centered_text(rect.get_center(), "已清空", 14, Color(0.62, 0.88, 0.78, 0.68))
 	else:
 		var pulse_s := 1.0 + float(room.get("pulse", 0.0)) * 0.18
 		match rtype:
@@ -1183,21 +1260,51 @@ func _draw_room(coord: Vector2i, rect: Rect2, room: Dictionary) -> void:
 				_draw_trap_div(foot_pos, val)
 
 	if locked and not cleared:
-		draw_rect(inner, Color(0.05, 0.05, 0.09, 0.46))
-		var bar_y := rect.end.y - 4.0
-		draw_line(Vector2(rect.position.x + 8, bar_y), Vector2(rect.end.x - 8, bar_y), Color(0.55, 0.58, 0.66), 4.5)
-		draw_line(inner.position + Vector2(6, 6), inner.end - Vector2(6, 6), Color(0.48, 0.52, 0.60, 0.52), 2.5)
-		draw_line(Vector2(inner.end.x - 6, inner.position.y + 6), Vector2(inner.position.x + 6, inner.end.y - 6), Color(0.48, 0.52, 0.60, 0.52), 2.5)
-		var lp := Vector2(rect.get_center().x, rect.end.y - 11.0)
-		draw_arc(lp + Vector2(0, -7), 6.5, PI, TAU, 12, Color(0.82, 0.84, 0.90), 2.5)
-		draw_rect(Rect2(lp.x - 9, lp.y - 7, 18, 13), Color(0.85, 0.68, 0.25))
-		draw_rect(Rect2(lp.x - 9, lp.y - 7, 18, 13), Color(0.25, 0.18, 0.05), false, 1.8)
-		draw_circle(lp + Vector2(0, -1), 2.2, Color(0.18, 0.14, 0.08))
+		draw_rect(inner, Color(0.04, 0.04, 0.08, 0.38))
+		var chain_tex := _get_tex("overlay_sealed_chain")
+		if chain_tex != null:
+			draw_texture_rect(chain_tex, inner, false, Color(1.0, 1.0, 1.0, 0.76))
+		else:
+			var bar_y := rect.end.y - 4.0
+			draw_line(Vector2(rect.position.x + 8, bar_y), Vector2(rect.end.x - 8, bar_y), Color(0.55, 0.58, 0.66), 4.5)
+			draw_line(inner.position + Vector2(6, 6), inner.end - Vector2(6, 6), Color(0.48, 0.52, 0.60, 0.52), 2.5)
+			draw_line(Vector2(inner.end.x - 6, inner.position.y + 6), Vector2(inner.position.x + 6, inner.end.y - 6), Color(0.48, 0.52, 0.60, 0.52), 2.5)
+			var lp := Vector2(rect.get_center().x, rect.end.y - 11.0)
+			draw_arc(lp + Vector2(0, -7), 6.5, PI, TAU, 12, Color(0.82, 0.84, 0.90), 2.5)
+			draw_rect(Rect2(lp.x - 9, lp.y - 7, 18, 13), Color(0.85, 0.68, 0.25))
+			draw_rect(Rect2(lp.x - 9, lp.y - 7, 18, 13), Color(0.25, 0.18, 0.05), false, 1.8)
+			draw_circle(lp + Vector2(0, -1), 2.2, Color(0.18, 0.14, 0.08))
+
+		# Re-draw power pill lightly ON TOP of chains so player can still read sealed room values clearly!
+		_draw_room_value_pill_overlay(foot_pos, room)
 
 	if hovered:
-		var glow_col := Color(1.0, 0.86, 0.30, 0.95) if not locked else Color(0.95, 0.35, 0.35, 0.8)
-		draw_rect(inner, Color(glow_col.r, glow_col.g, glow_col.b, 0.12))
+		var glow_col := Color(1.0, 0.86, 0.30, 0.95) if not locked else Color(0.95, 0.35, 0.35, 0.85)
+		draw_rect(inner, Color(glow_col.r, glow_col.g, glow_col.b, 0.14))
 		draw_rect(inner.grow(2.0), glow_col, false, 3.0)
+
+
+func _draw_room_value_pill_overlay(foot: Vector2, room: Dictionary) -> void:
+	var s := _unit_scale
+	var rtype: String = room["type"]
+	var val: int = int(room["cur_val"])
+	match rtype:
+		"enemy":
+			var bg := Color(0.72, 0.14, 0.18, 0.92) if val <= 80 else Color(0.60, 0.12, 0.28, 0.92)
+			_draw_power_pill(foot + Vector2(0, -74 * s), str(val), bg, Color(1.0, 0.68, 0.68, 0.92), s * 0.94)
+		"grow_enemy":
+			_draw_power_pill(foot + Vector2(0, -74 * s), str(val), Color(0.76, 0.26, 0.06, 0.92), Color(1.0, 0.76, 0.26, 0.92), s * 0.94)
+			_draw_small_tag(foot + Vector2(46 * s, -74 * s), "▲+%d" % int(room["grow"]), Color(0.92, 0.46, 0.10, 0.92))
+		"boss":
+			_draw_power_pill(foot + Vector2(0, -78 * s), "BOSS %d" % val, Color(0.62, 0.06, 0.12, 0.95), Color(1.0, 0.84, 0.24, 0.95), s * 0.98)
+		"buff_add":
+			_draw_power_pill(foot + Vector2(0, -70 * s), "+%d" % val, Color(0.06, 0.56, 0.40, 0.92), Color(0.55, 1.0, 0.82, 0.92), s * 0.94)
+		"buff_mul":
+			_draw_power_pill(foot + Vector2(0, -72 * s), "×%d" % val, Color(0.80, 0.50, 0.04, 0.92), Color(1.0, 0.94, 0.48, 0.92), s * 0.96)
+		"trap_sub":
+			_draw_power_pill(foot + Vector2(0, -70 * s), "-%d" % val, Color(0.42, 0.14, 0.64, 0.92), Color(0.86, 0.55, 1.0, 0.92), s * 0.94)
+		"trap_div":
+			_draw_power_pill(foot + Vector2(0, -70 * s), "÷%d" % val, Color(0.36, 0.10, 0.58, 0.92), Color(0.90, 0.60, 1.0, 0.92), s * 0.94)
 
 
 func _draw_floor_badge(inner: Rect2, floor_num: int, col: Color) -> void:
@@ -1206,7 +1313,17 @@ func _draw_floor_badge(inner: Rect2, floor_num: int, col: Color) -> void:
 	var txt := "%dF" % floor_num
 	var fs := 11
 	var ts := ui_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	draw_string(ui_font, Vector2(inner.end.x - ts.x - 6.0, inner.position.y + 14.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	var pos := Vector2(inner.end.x - ts.x - 6.0, inner.position.y + 14.0)
+	draw_string(ui_font, pos + Vector2(1, 1), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.7))
+	draw_string(ui_font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _draw_sprite_centered_foot(tex: Texture2D, foot: Vector2, draw_size: float, flip_x: bool = false, rot: float = 0.0, mod: Color = Color.WHITE) -> void:
+	var center := Vector2(foot.x, foot.y - draw_size * 0.46)
+	var sc := Vector2(-1.0 if flip_x else 1.0, 1.0)
+	draw_set_transform(_shake_offset + center, rot, sc)
+	draw_texture_rect(tex, Rect2(-draw_size * 0.5, -draw_size * 0.5, draw_size, draw_size), false, mod)
+	draw_set_transform(_shake_offset, 0.0, Vector2.ONE)
 
 
 func _draw_attack_arc(from_p: Vector2, to_p: Vector2) -> void:
@@ -1227,54 +1344,49 @@ func _draw_hero_character(foot: Vector2, is_demo: bool = false, demo_val: int = 
 	var s := 1.0 if is_demo else _unit_scale
 	var bob := sin(_time * 4.2) * 2.2 * s if not _animating and not is_dead else 0.0
 	var p := foot + Vector2(0, bob)
-	var f := _hero_facing
 
-	_draw_oval(foot + Vector2(0, 1), 21.0 * s, 5.5 * s, Color(0, 0, 0, 0.42))
+	_draw_oval(foot + Vector2(0, 1), 24.0 * s, 6.0 * s, Color(0, 0, 0, 0.48))
+
+	var hero_tex := _get_tex("hero_idle")
 
 	if is_dead:
+		if hero_tex != null:
+			# Reuse the exact same hero_idle sprite toppling backwards so character identity stays 100% consistent
+			var eased := 1.0 - pow(1.0 - _death_t, 3.0)
+			var fall_dir := -1.0 if _hero_facing >= 0.0 else 1.0
+			var rot := fall_dir * eased * (PI * 0.46)
+			var draw_sz := 86.0 * s
+			var drop_y := eased * 14.0 * s
+			var tint := Color(1.0, 1.0, 1.0, 1.0).lerp(Color(0.52, 0.44, 0.48, 0.92), eased)
+			_draw_sprite_centered_foot(hero_tex, p + Vector2(fall_dir * eased * 8.0 * s, 4 * s + drop_y), draw_sz, _hero_facing < 0.0, rot, tint)
+			_draw_centered_text(p + Vector2(0, -40 * s), "×_×", int(round(18 * s)), Color(1.0, 0.38, 0.38, eased))
+			_draw_power_pill(p + Vector2(0, -64 * s), str(hero_power), Color(0.55, 0.16, 0.18), Color(1.0, 0.5, 0.5), s)
+			return
 		draw_rect(Rect2(p.x - 20 * s, p.y - 13 * s, 40 * s, 13 * s), Color(0.32, 0.42, 0.58))
 		draw_circle(p + Vector2(-13 * s, -17 * s), 10.0 * s, Color(0.65, 0.72, 0.82))
 		_draw_centered_text(p + Vector2(0, -32 * s), "×_×", int(round(17 * s)), Color(1.0, 0.35, 0.35))
 		_draw_power_pill(p + Vector2(0, -58 * s), str(hero_power), Color(0.55, 0.16, 0.18), Color(1.0, 0.5, 0.5), s)
 		return
 
+	var p_val := demo_val if is_demo else hero_power
+	var pop_scale := s * (1.0 + _hero_pop * 0.28)
+	if hero_tex != null:
+		var draw_sz := (118.0 if is_demo else 88.0 * s) * (1.0 + _hero_pop * 0.10)
+		_draw_sprite_centered_foot(hero_tex, p + Vector2(0, 4 * s), draw_sz, _hero_facing < 0.0)
+		var pill_y := -116.0 if is_demo else -78.0 * s
+		_draw_power_pill(p + Vector2(0, pill_y), str(p_val), Color(0.12, 0.44, 0.88), Color(1.0, 0.88, 0.38), pop_scale)
+		return
+
+	# Procedural fallback
+	var f := _hero_facing
 	var cape_sway := sin(_time * 5.0) * 4.0 * s
 	draw_colored_polygon(PackedVector2Array([
 		p + Vector2(-6 * f * s, -36 * s),
 		p + Vector2((-22 * s + cape_sway) * f, -9 * s),
 		p + Vector2(-7 * f * s, -7 * s),
 	]), Color(0.86, 0.20, 0.24))
-
-	draw_rect(Rect2(p.x - 9 * s, p.y - 11 * s, 6.5 * s, 11 * s), Color(0.24, 0.32, 0.48))
-	draw_rect(Rect2(p.x + 2.5 * s, p.y - 11 * s, 6.5 * s, 11 * s), Color(0.24, 0.32, 0.48))
-
 	draw_rect(Rect2(p.x - 12 * s, p.y - 36 * s, 24 * s, 26 * s), Color(0.30, 0.54, 0.92))
-	draw_rect(Rect2(p.x - 12 * s, p.y - 36 * s, 24 * s, 26 * s), Color(0.76, 0.88, 1.0), false, 2.0)
-	draw_colored_polygon(PackedVector2Array([
-		p + Vector2(0, -30 * s),
-		p + Vector2(5.5 * s, -23 * s),
-		p + Vector2(0, -16 * s),
-		p + Vector2(-5.5 * s, -23 * s),
-	]), Color(1.0, 0.84, 0.28))
-
 	draw_circle(p + Vector2(0, -45 * s), 12.5 * s, Color(0.76, 0.84, 0.94))
-	draw_arc(p + Vector2(0, -45 * s), 12.5 * s, 0.0, TAU, 20, Color(0.22, 0.32, 0.50), 2.0)
-	draw_rect(Rect2(p.x - 8.5 * s + 2 * f * s, p.y - 49 * s, 17 * s, 6.5 * s), Color(0.10, 0.14, 0.24))
-	draw_circle(p + Vector2((-2 + 3 * f) * s, -45.5 * s), 2.1 * s, Color(0.35, 0.95, 1.0))
-	draw_circle(p + Vector2((4.5 + 3 * f) * s, -45.5 * s), 2.1 * s, Color(0.35, 0.95, 1.0))
-	draw_colored_polygon(PackedVector2Array([
-		p + Vector2(0, -57 * s),
-		p + Vector2(-11 * f * s, -64 * s + cape_sway * 0.4),
-		p + Vector2(-4.5 * f * s, -54 * s),
-	]), Color(0.95, 0.28, 0.28))
-
-	var sw_base := p + Vector2(13 * f * s, -24 * s)
-	var sw_tip := p + Vector2(26 * f * s, -48 * s)
-	draw_line(sw_base, sw_tip, Color(0.92, 0.96, 1.0), 4.0 * s)
-	draw_line(sw_base + Vector2(-4.5 * f * s, -2 * s), sw_base + Vector2(6.5 * f * s, 3.5 * s), Color(1.0, 0.82, 0.25), 3.5 * s)
-
-	var p_val := demo_val if is_demo else hero_power
-	var pop_scale := s * (1.0 + _hero_pop * 0.28)
 	_draw_power_pill(p + Vector2(0, -72 * s), str(p_val), Color(0.12, 0.44, 0.88), Color(1.0, 0.88, 0.38), pop_scale)
 
 
@@ -1282,153 +1394,120 @@ func _draw_enemy_unit(foot: Vector2, val: int, is_grow: bool, grow_amt: int, pul
 	var s := _unit_scale
 	var bob := sin(_time * 3.6 + foot.x * 0.03 + foot.y * 0.02) * 2.2 * s
 	var p := foot + Vector2(0, bob)
-	_draw_oval(foot + Vector2(0, 1), 21.0 * s, 5.5 * s, Color(0, 0, 0, 0.4))
+	_draw_oval(foot + Vector2(0, 1), 24.0 * s, 6.0 * s, Color(0, 0, 0, 0.45))
 
 	if is_grow:
-		var aura := (21.0 + sin(_time * 7.0) * 3.0) * s
-		draw_circle(p + Vector2(0, -24 * s), aura, Color(1.0, 0.45, 0.12, 0.16))
-		draw_circle(p + Vector2(0, -22 * s), 18.0 * s, Color(0.86, 0.30, 0.12))
-		draw_arc(p + Vector2(0, -22 * s), 18.0 * s, 0.0, TAU, 20, Color(1.0, 0.72, 0.25), 2.2)
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-13 * s, -34 * s), p + Vector2(-20 * s, -48 * s), p + Vector2(-5 * s, -39 * s)]), Color(1.0, 0.82, 0.32))
-		draw_colored_polygon(PackedVector2Array([p + Vector2(13 * s, -34 * s), p + Vector2(20 * s, -48 * s), p + Vector2(5 * s, -39 * s)]), Color(1.0, 0.82, 0.32))
-		draw_circle(p + Vector2(-6.5 * s, -25 * s), 3.2 * s, Color(1.0, 0.96, 0.45))
-		draw_circle(p + Vector2(6.5 * s, -25 * s), 3.2 * s, Color(1.0, 0.96, 0.45))
-		draw_line(p + Vector2(-7.5 * s, -15 * s), p + Vector2(7.5 * s, -15 * s), Color(0.25, 0.06, 0.04), 2.8)
-		_draw_power_pill(p + Vector2(0, -60 * s), str(val), Color(0.78, 0.26, 0.06), Color(1.0, 0.76, 0.26), s * pulse_s)
-		_draw_small_tag(p + Vector2(48 * s, -60 * s), "▲+%d" % grow_amt, Color(0.95, 0.48, 0.10))
+		var aura := (26.0 + sin(_time * 7.0) * 3.5) * s
+		draw_circle(p + Vector2(0, -34 * s), aura, Color(1.0, 0.42, 0.10, 0.22))
+		var g_tex := _get_tex("enemy_grow_beast")
+		if g_tex != null:
+			_draw_sprite_centered_foot(g_tex, p + Vector2(0, 4 * s), 88.0 * s * pulse_s, true)
+		else:
+			draw_circle(p + Vector2(0, -22 * s), 18.0 * s, Color(0.86, 0.30, 0.12))
+		_draw_power_pill(p + Vector2(0, -74 * s), str(val), Color(0.78, 0.26, 0.06), Color(1.0, 0.76, 0.26), s * pulse_s)
+		_draw_small_tag(p + Vector2(46 * s, -74 * s), "▲+%d" % grow_amt, Color(0.95, 0.48, 0.10))
 	elif val <= 15:
-		draw_circle(p + Vector2(0, -17 * s), 16.0 * s, Color(0.82, 0.22, 0.28))
-		draw_rect(Rect2(p.x - 16 * s, p.y - 17 * s, 32 * s, 13 * s), Color(0.82, 0.22, 0.28))
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-9 * s, -28 * s), p + Vector2(-14 * s, -40 * s), p + Vector2(-3 * s, -32 * s)]), Color(0.95, 0.85, 0.75))
-		draw_colored_polygon(PackedVector2Array([p + Vector2(9 * s, -28 * s), p + Vector2(14 * s, -40 * s), p + Vector2(3 * s, -32 * s)]), Color(0.95, 0.85, 0.75))
-		draw_circle(p + Vector2(-5.5 * s, -20 * s), 3.0 * s, Color(1.0, 0.92, 0.32))
-		draw_circle(p + Vector2(5.5 * s, -20 * s), 3.0 * s, Color(1.0, 0.92, 0.32))
-		_draw_power_pill(p + Vector2(0, -56 * s), str(val), Color(0.72, 0.14, 0.18), Color(1.0, 0.65, 0.65), s * pulse_s)
+		var imp_tex := _get_tex("enemy_imp")
+		if imp_tex != null:
+			_draw_sprite_centered_foot(imp_tex, p + Vector2(0, 4 * s), 78.0 * s * pulse_s, false)
+		else:
+			draw_circle(p + Vector2(0, -17 * s), 16.0 * s, Color(0.82, 0.22, 0.28))
+		_draw_power_pill(p + Vector2(0, -74 * s), str(val), Color(0.72, 0.14, 0.18), Color(1.0, 0.65, 0.65), s * pulse_s)
 	elif val <= 80:
-		draw_rect(Rect2(p.x - 14 * s, p.y - 34 * s, 28 * s, 28 * s), Color(0.32, 0.52, 0.30))
-		draw_rect(Rect2(p.x - 14 * s, p.y - 34 * s, 28 * s, 28 * s), Color(0.16, 0.24, 0.16), false, 2.0)
-		draw_circle(p + Vector2(0, -41 * s), 12.0 * s, Color(0.38, 0.62, 0.34))
-		draw_arc(p + Vector2(0, -43 * s), 12.5 * s, PI, TAU, 16, Color(0.62, 0.66, 0.74), 4.5 * s)
-		draw_circle(p + Vector2(-4.5 * s, -40 * s), 2.6 * s, Color(1.0, 0.32, 0.22))
-		draw_circle(p + Vector2(4.5 * s, -40 * s), 2.6 * s, Color(1.0, 0.32, 0.22))
-		draw_line(p + Vector2(-18 * s, -11 * s), p + Vector2(-18 * s, -43 * s), Color(0.48, 0.32, 0.18), 3.2 * s)
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-18 * s, -41 * s), p + Vector2(-29 * s, -36 * s), p + Vector2(-18 * s, -28 * s)]), Color(0.76, 0.80, 0.88))
-		_draw_power_pill(p + Vector2(0, -64 * s), str(val), Color(0.74, 0.14, 0.18), Color(1.0, 0.68, 0.68), s * pulse_s)
+		var orc_tex := _get_tex("enemy_orc")
+		if orc_tex != null:
+			_draw_sprite_centered_foot(orc_tex, p + Vector2(0, 4 * s), 88.0 * s * pulse_s, true)
+		else:
+			draw_rect(Rect2(p.x - 14 * s, p.y - 34 * s, 28 * s, 28 * s), Color(0.32, 0.52, 0.30))
+		_draw_power_pill(p + Vector2(0, -74 * s), str(val), Color(0.74, 0.14, 0.18), Color(1.0, 0.68, 0.68), s * pulse_s)
 	else:
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-16 * s, -5 * s), p + Vector2(-13 * s, -37 * s), p + Vector2(13 * s, -37 * s), p + Vector2(16 * s, -5 * s)]), Color(0.28, 0.16, 0.38))
-		draw_rect(Rect2(p.x - 13 * s, p.y - 37 * s, 26 * s, 26 * s), Color(0.22, 0.18, 0.32))
-		draw_rect(Rect2(p.x - 13 * s, p.y - 37 * s, 26 * s, 26 * s), Color(0.68, 0.42, 0.92), false, 2.0)
-		draw_circle(p + Vector2(0, -45 * s), 12.0 * s, Color(0.20, 0.16, 0.30))
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-10 * s, -51 * s), p + Vector2(-18 * s, -63 * s), p + Vector2(-4 * s, -55 * s)]), Color(0.62, 0.56, 0.78))
-		draw_colored_polygon(PackedVector2Array([p + Vector2(10 * s, -51 * s), p + Vector2(18 * s, -63 * s), p + Vector2(4 * s, -55 * s)]), Color(0.62, 0.56, 0.78))
-		draw_circle(p + Vector2(-4.2 * s, -45 * s), 2.4 * s, Color(1.0, 0.28, 0.88))
-		draw_circle(p + Vector2(4.2 * s, -45 * s), 2.4 * s, Color(1.0, 0.28, 0.88))
-		_draw_power_pill(p + Vector2(0, -68 * s), str(val), Color(0.66, 0.12, 0.26), Color(1.0, 0.58, 0.82), s * pulse_s)
+		var kn_tex := _get_tex("enemy_abyss_knight")
+		if kn_tex != null:
+			_draw_sprite_centered_foot(kn_tex, p + Vector2(0, 4 * s), 88.0 * s * pulse_s, false)
+		else:
+			draw_rect(Rect2(p.x - 13 * s, p.y - 37 * s, 26 * s, 26 * s), Color(0.22, 0.18, 0.32))
+		_draw_power_pill(p + Vector2(0, -74 * s), str(val), Color(0.66, 0.12, 0.26), Color(1.0, 0.58, 0.82), s * pulse_s)
 
 
 func _draw_enemy_boss(foot: Vector2, val: int, is_demo: bool = false) -> void:
 	var s := 1.0 if is_demo else _unit_scale
-	var bob := sin(_time * 2.8) * 2.6 * s
+	var bob := sin(_time * 2.8) * 2.8 * s
 	var p := foot + Vector2(0, bob)
-	_draw_oval(foot + Vector2(0, 1), 28.0 * s, 7.5 * s, Color(0, 0, 0, 0.5))
+	_draw_oval(foot + Vector2(0, 1), 30.0 * s, 7.5 * s, Color(0, 0, 0, 0.52))
 
-	var aura := (31.0 + sin(_time * 4.5) * 3.5) * s
-	draw_circle(p + Vector2(0, -31 * s), aura, Color(0.95, 0.14, 0.20, 0.18))
+	var aura := (36.0 + sin(_time * 4.5) * 4.0) * s
+	draw_circle(p + Vector2(0, -40 * s), aura, Color(0.95, 0.14, 0.20, 0.22))
 
-	draw_colored_polygon(PackedVector2Array([
-		p + Vector2(-24 * s, -4 * s),
-		p + Vector2(-16 * s, -42 * s),
-		p + Vector2(16 * s, -42 * s),
-		p + Vector2(24 * s, -4 * s),
-	]), Color(0.48, 0.08, 0.14))
+	var boss_tex := _get_tex("enemy_boss")
+	var pill_txt := str(val) if is_demo else "BOSS %d" % val
+	if boss_tex != null:
+		var draw_sz := 144.0 if is_demo else 98.0 * s
+		_draw_sprite_centered_foot(boss_tex, p + Vector2(0, 6 * s), draw_sz, false)
+		var pill_y := -134.0 if is_demo else -78.0 * s
+		_draw_power_pill(p + Vector2(0, pill_y), pill_txt, Color(0.62, 0.06, 0.12), Color(1.0, 0.84, 0.24), s * 1.02)
+		return
 
 	draw_rect(Rect2(p.x - 16 * s, p.y - 40 * s, 32 * s, 29 * s), Color(0.24, 0.10, 0.16))
-	draw_rect(Rect2(p.x - 16 * s, p.y - 40 * s, 32 * s, 29 * s), Color(0.96, 0.72, 0.22), false, 2.2)
-
 	draw_circle(p + Vector2(0, -49 * s), 13.5 * s, Color(0.58, 0.12, 0.18))
-	draw_colored_polygon(PackedVector2Array([p + Vector2(-11 * s, -56 * s), p + Vector2(-25 * s, -71 * s), p + Vector2(-16 * s, -51 * s)]), Color(0.22, 0.16, 0.20))
-	draw_colored_polygon(PackedVector2Array([p + Vector2(11 * s, -56 * s), p + Vector2(25 * s, -71 * s), p + Vector2(16 * s, -51 * s)]), Color(0.22, 0.16, 0.20))
-
-	draw_colored_polygon(PackedVector2Array([
-		p + Vector2(-10 * s, -60 * s),
-		p + Vector2(-11 * s, -70 * s),
-		p + Vector2(-3.5 * s, -64 * s),
-		p + Vector2(0, -72 * s),
-		p + Vector2(3.5 * s, -64 * s),
-		p + Vector2(11 * s, -70 * s),
-		p + Vector2(10 * s, -60 * s),
-	]), Color(1.0, 0.84, 0.22))
-
-	draw_circle(p + Vector2(-5 * s, -49 * s), 3.0 * s, Color(1.0, 0.92, 0.30))
-	draw_circle(p + Vector2(5 * s, -49 * s), 3.0 * s, Color(1.0, 0.92, 0.30))
-
-	var pill_txt := str(val) if is_demo else "BOSS %d" % val
 	_draw_power_pill(p + Vector2(0, -78 * s), pill_txt, Color(0.62, 0.06, 0.12), Color(1.0, 0.84, 0.24), s * 1.04)
 
 
 func _draw_buff_add(foot: Vector2, val: int) -> void:
 	var s := _unit_scale
-	var bob := sin(_time * 4.0 + foot.x) * 4.0 * s
-	var p := foot + Vector2(0, -26 * s + bob)
-	_draw_oval(foot + Vector2(0, 1), 15.0 * s, 4.5 * s, Color(0, 0, 0, 0.32))
-	draw_circle(p, 22.0 * s, Color(0.18, 0.95, 0.72, 0.16))
-	draw_circle(p + Vector2(0, 5 * s), 13.0 * s, Color(0.14, 0.82, 0.62))
-	draw_arc(p + Vector2(0, 5 * s), 13.0 * s, 0.0, TAU, 18, Color(0.75, 1.0, 0.92), 2.0)
-	draw_rect(Rect2(p.x - 4.5 * s, p.y - 15 * s, 9 * s, 8 * s), Color(0.78, 0.92, 0.96))
-	draw_rect(Rect2(p.x - 5.5 * s, p.y - 18 * s, 11 * s, 3.8 * s), Color(0.78, 0.56, 0.28))
-	draw_circle(p + Vector2(-3.5 * s, 2 * s), 3.2 * s, Color(0.85, 1.0, 0.95, 0.8))
-	_draw_power_pill(p + Vector2(0, -32 * s), "+%d" % val, Color(0.06, 0.58, 0.42), Color(0.55, 1.0, 0.82), s)
+	var bob := sin(_time * 4.0 + foot.x) * 3.8 * s
+	var p := foot + Vector2(0, bob)
+	_draw_oval(foot + Vector2(0, 1), 18.0 * s, 5.0 * s, Color(0, 0, 0, 0.36))
+	draw_circle(p + Vector2(0, -30 * s), 26.0 * s, Color(0.18, 0.95, 0.72, 0.20))
+
+	var tex := _get_tex("item_potion_add")
+	if tex != null:
+		_draw_sprite_centered_foot(tex, p + Vector2(0, -2 * s), 68.0 * s, false)
+	else:
+		draw_circle(p + Vector2(0, -22 * s), 13.0 * s, Color(0.14, 0.82, 0.62))
+	_draw_power_pill(p + Vector2(0, -70 * s), "+%d" % val, Color(0.06, 0.58, 0.42), Color(0.55, 1.0, 0.82), s)
 
 
 func _draw_buff_mul(foot: Vector2, val: int) -> void:
 	var s := _unit_scale
-	var bob := sin(_time * 4.4 + foot.x) * 4.5 * s
-	var p := foot + Vector2(0, -28 * s + bob)
-	_draw_oval(foot + Vector2(0, 1), 17.0 * s, 4.5 * s, Color(0, 0, 0, 0.32))
-	draw_circle(p, 25.0 * s, Color(1.0, 0.84, 0.22, 0.18))
-	for i in range(6):
-		var a := _time * 1.4 + float(i) * TAU / 6.0
-		draw_line(p + Vector2(cos(a), sin(a)) * 13.0 * s, p + Vector2(cos(a), sin(a)) * 24.0 * s, Color(1.0, 0.92, 0.45, 0.55), 2.0)
-	draw_colored_polygon(PackedVector2Array([
-		p + Vector2(0, -22 * s),
-		p + Vector2(5.5 * s, -7 * s),
-		p + Vector2(3.5 * s, 9 * s),
-		p + Vector2(-3.5 * s, 9 * s),
-		p + Vector2(-5.5 * s, -7 * s),
-	]), Color(1.0, 0.90, 0.35))
-	draw_line(p + Vector2(-13 * s, 9 * s), p + Vector2(13 * s, 9 * s), Color(0.95, 0.65, 0.12), 4.5 * s)
-	draw_line(p + Vector2(0, 9 * s), p + Vector2(0, 19 * s), Color(0.65, 0.25, 0.12), 4.0 * s)
-	_draw_power_pill(p + Vector2(0, -35 * s), "×%d" % val, Color(0.82, 0.52, 0.04), Color(1.0, 0.94, 0.48), s * 1.04)
+	var bob := sin(_time * 4.4 + foot.x) * 4.2 * s
+	var p := foot + Vector2(0, bob)
+	_draw_oval(foot + Vector2(0, 1), 19.0 * s, 5.0 * s, Color(0, 0, 0, 0.36))
+	draw_circle(p + Vector2(0, -32 * s), 28.0 * s, Color(1.0, 0.84, 0.22, 0.22))
+
+	var tex := _get_tex("item_sacred_sword")
+	if tex != null:
+		_draw_sprite_centered_foot(tex, p + Vector2(0, -2 * s), 76.0 * s, false)
+	else:
+		draw_circle(p + Vector2(0, -28 * s), 16.0 * s, Color(1.0, 0.85, 0.25))
+	_draw_power_pill(p + Vector2(0, -72 * s), "×%d" % val, Color(0.82, 0.52, 0.04), Color(1.0, 0.94, 0.48), s * 1.04)
 
 
 func _draw_trap_sub(foot: Vector2, val: int) -> void:
 	var s := _unit_scale
-	var p := foot + Vector2(0, -20 * s)
-	for i in range(-2, 3):
-		var sx := foot.x + float(i) * 13.0 * s
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(sx - 5.5 * s, foot.y + 2),
-			Vector2(sx, foot.y - 14 * s),
-			Vector2(sx + 5.5 * s, foot.y + 2),
-		]), Color(0.62, 0.42, 0.88))
-	var pulse := (13.0 + sin(_time * 5.0) * 2.2) * s
-	draw_circle(p + Vector2(0, -7 * s), pulse + 7.0 * s, Color(0.65, 0.22, 0.95, 0.16))
-	draw_circle(p + Vector2(0, -7 * s), pulse, Color(0.42, 0.12, 0.62))
-	draw_circle(p + Vector2(-3.8 * s, -9 * s), 2.5 * s, Color(1.0, 0.42, 0.95))
-	draw_circle(p + Vector2(3.8 * s, -9 * s), 2.5 * s, Color(1.0, 0.42, 0.95))
-	_draw_power_pill(p + Vector2(0, -37 * s), "-%d" % val, Color(0.42, 0.14, 0.64), Color(0.86, 0.55, 1.0), s)
+	var pulse := sin(_time * 5.0) * 2.5 * s
+	_draw_oval(foot + Vector2(0, 1), 22.0 * s, 5.5 * s, Color(0, 0, 0, 0.42))
+	draw_circle(foot + Vector2(0, -30 * s), 26.0 * s + pulse, Color(0.65, 0.22, 0.95, 0.20))
+
+	var tex := _get_tex("trap_curse_sub")
+	if tex != null:
+		_draw_sprite_centered_foot(tex, foot + Vector2(0, 4 * s), 72.0 * s, false)
+	else:
+		draw_circle(foot + Vector2(0, -26 * s), 14.0 * s, Color(0.42, 0.12, 0.62))
+	_draw_power_pill(foot + Vector2(0, -70 * s), "-%d" % val, Color(0.42, 0.14, 0.64), Color(0.86, 0.55, 1.0), s)
 
 
 func _draw_trap_div(foot: Vector2, val: int) -> void:
 	var s := _unit_scale
-	var p := foot + Vector2(0, -28 * s)
-	draw_circle(p, 24.0 * s, Color(0.55, 0.15, 0.88, 0.18))
-	for r_idx in range(3):
-		var rad := (18.5 - float(r_idx) * 5.0) * s
-		var a0 := _time * (2.6 + float(r_idx) * 1.2)
-		draw_arc(p, rad, a0, a0 + PI * 1.4, 18, Color(0.82, 0.46, 1.0, 0.85), 2.8)
-	draw_circle(p, 5.5 * s, Color(0.10, 0.03, 0.18))
-	_draw_power_pill(p + Vector2(0, -35 * s), "÷%d" % val, Color(0.36, 0.10, 0.58), Color(0.90, 0.60, 1.0), s * 1.02)
+	_draw_oval(foot + Vector2(0, 1), 22.0 * s, 5.5 * s, Color(0, 0, 0, 0.40))
+	draw_circle(foot + Vector2(0, -32 * s), 28.0 * s, Color(0.55, 0.15, 0.88, 0.22))
+
+	var tex := _get_tex("trap_void_div")
+	if tex != null:
+		var rot := sin(_time * 2.2) * 0.18
+		_draw_sprite_centered_foot(tex, foot + Vector2(0, 2 * s), 74.0 * s, false, rot)
+	else:
+		draw_circle(foot + Vector2(0, -28 * s), 16.0 * s, Color(0.36, 0.10, 0.58))
+	_draw_power_pill(foot + Vector2(0, -70 * s), "÷%d" % val, Color(0.36, 0.10, 0.58), Color(0.90, 0.60, 1.0), s * 1.02)
 
 
 func _draw_power_pill(center: Vector2, text: String, bg: Color, border: Color, sc: float = 1.0) -> void:
@@ -1439,16 +1518,16 @@ func _draw_power_pill(center: Vector2, text: String, bg: Color, border: Color, s
 		len_shrink = 0.74
 	elif text.length() >= 7:
 		len_shrink = 0.86
-	var font_size := maxi(11, int(round(16.5 * sc * len_shrink)))
+	var font_size := maxi(11, int(round(16.0 * sc * len_shrink)))
 	var t_size := ui_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var pw := maxf(44.0 * sc, t_size.x + 18.0 * sc)
-	var ph := 24.0 * sc
+	var ph := 23.0 * sc
 	var rect := Rect2(center.x - pw * 0.5, center.y - ph * 0.5, pw, ph)
-	draw_rect(Rect2(rect.position + Vector2(0, 2), rect.size), Color(0, 0, 0, 0.45))
+	draw_rect(Rect2(rect.position + Vector2(0, 2), rect.size), Color(0, 0, 0, 0.55))
 	draw_rect(rect, bg)
 	draw_rect(rect, border, false, 2.0)
 	var text_pos := Vector2(center.x - t_size.x * 0.5, center.y + t_size.y * 0.28)
-	draw_string(ui_font, text_pos + Vector2(1, 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.7))
+	draw_string(ui_font, text_pos + Vector2(1, 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0, 0, 0, 0.78))
 	draw_string(ui_font, text_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color.WHITE)
 
 
@@ -1459,7 +1538,7 @@ func _draw_small_tag(center: Vector2, text: String, bg: Color) -> void:
 	var ts := ui_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 	var rect := Rect2(center.x - ts.x * 0.5 - 4, center.y - 9, ts.x + 8, 18)
 	draw_rect(rect, bg)
-	draw_rect(rect, Color(1.0, 0.92, 0.65, 0.8), false, 1.4)
+	draw_rect(rect, Color(1.0, 0.92, 0.65, 0.85), false, 1.4)
 	draw_string(ui_font, Vector2(center.x - ts.x * 0.5, center.y + 4), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
 
@@ -1467,17 +1546,26 @@ func _draw_centered_text(center: Vector2, text: String, fs: int, col: Color) -> 
 	if ui_font == null:
 		return
 	var ts := ui_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	draw_string(ui_font, Vector2(center.x - ts.x * 0.5, center.y + ts.y * 0.28), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	var pos := Vector2(center.x - ts.x * 0.5, center.y + ts.y * 0.28)
+	draw_string(ui_font, pos + Vector2(1, 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.7))
+	draw_string(ui_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _draw_slashes() -> void:
+	var slash_tex := _get_tex("vfx_sword_slash")
 	for sl in _slashes:
-		var t := float(sl["life"]) / float(sl["max_life"])
+		var t := clampf(float(sl["life"]) / float(sl["max_life"]), 0.0, 1.0)
 		var pos: Vector2 = sl["pos"]
 		var col: Color = sl["col"]
 		col.a = t
 		var ang: float = sl["ang"]
-		draw_arc(pos, 34.0 + (1.0 - t) * 18.0, ang - 1.2, ang + 1.2, 16, col, 6.0 * t)
+		if slash_tex != null:
+			var sz := lerpf(132.0, 82.0, t)
+			draw_set_transform(_shake_offset + pos, ang, Vector2.ONE)
+			draw_texture_rect(slash_tex, Rect2(-sz * 0.5, -sz * 0.5, sz, sz), false, Color(1.0, 1.0, 1.0, t))
+			draw_set_transform(_shake_offset, 0.0, Vector2.ONE)
+		else:
+			draw_arc(pos, 34.0 + (1.0 - t) * 18.0, ang - 1.2, ang + 1.2, 16, col, 6.0 * t)
 
 
 func _draw_particles() -> void:
@@ -1499,7 +1587,7 @@ func _draw_floaters() -> void:
 		var text: String = fl["text"]
 		var ts := ui_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 		var pos := Vector2(fl["pos"]) + Vector2(-ts.x * 0.5, 0.0)
-		draw_string(ui_font, pos + Vector2(2, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.75 * t))
+		draw_string(ui_font, pos + Vector2(2, 2), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.78 * t))
 		draw_string(ui_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c)
 
 
