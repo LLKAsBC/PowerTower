@@ -6,6 +6,7 @@ signal hover_changed(tooltip_text: String)
 signal victory_triggered(final_power: int, steps: int)
 signal defeat_triggered(reason: String)
 signal board_updated()
+signal room_conquered()
 
 const MAX_VISIBLE_ROWS := 5
 
@@ -37,22 +38,23 @@ var sfx: SfxManager
 var demo_mode: bool = true
 var fog_enabled: bool = false
 var fog_visible_floors: int = 2
+var combat_hints: bool = true
+var touch_confirm: bool = false
 
 var level_dict: Dictionary = {}
-var towers: Array = []              # Array of Arrays of room Dictionaries
-var tower_collapse: Array[int] = [] # Number of floors sunken per tower (keeps conquered floor at row 0)
+var towers: Array = []
+var tower_collapse: Array[int] = []
 var hero_power: int = 5
 var steps: int = 0
-var hero_room: Vector2i = Vector2i(-1, 0) # (-1, 0) = starting pedestal
+var hero_room: Vector2i = Vector2i(-1, 0)
 var undo_stack: Array = []
 var is_ended: bool = false
 var is_dead: bool = false
 var last_death_reason: String = ""
 
-# Loaded textures
 var _tex: Dictionary = {}
 
-# Animation & scroll state
+# Animation & interaction state
 var _time: float = 0.0
 var _visual_collapse: Array[float] = []
 var _scroll_floors: float = 0.0
@@ -71,11 +73,15 @@ var _death_t: float = 0.0
 var _shake_amp: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
 var _hovered_room: Vector2i = Vector2i(-1, -1)
+var _armed_room: Vector2i = Vector2i(-1, -1)
+var _touch_drag_accum: float = 0.0
 
 # Cached layout rectangles
 var _hero_pedestal_rect: Rect2 = Rect2()
-var _room_rects: Dictionary = {} # Vector2i(t, f) -> Rect2
+var _room_rects: Dictionary = {}
 var _tower_x: Array[float] = []
+var _scroll_up_rect: Rect2 = Rect2()
+var _scroll_down_rect: Rect2 = Rect2()
 var _room_size: Vector2 = Vector2(180, 102)
 var _ground_y: float = 636.0
 var _top_clip_y: float = 96.0
@@ -133,9 +139,24 @@ func _init_ambient() -> void:
 		})
 
 
+func apply_gameplay_settings(settings: Dictionary) -> void:
+	combat_hints = bool(settings.get("combat_hints", true))
+	touch_confirm = bool(settings.get("touch_confirm", OS.has_feature("mobile")))
+	if not touch_confirm:
+		_armed_room = Vector2i(-1, -1)
+	_update_hover_tooltip()
+	queue_redraw()
+
+
+func refresh_locale_texts() -> void:
+	_update_hover_tooltip()
+	queue_redraw()
+
+
 func set_demo_mode(enabled: bool) -> void:
 	demo_mode = enabled
 	_hovered_room = Vector2i(-1, -1)
+	_armed_room = Vector2i(-1, -1)
 	_particles.clear()
 	_floaters.clear()
 	_slashes.clear()
@@ -162,9 +183,10 @@ func load_level(lvl: Dictionary, fog: bool = false, fog_floors: int = 2) -> void
 	last_death_reason = ""
 	_animating = false
 	_hovered_room = Vector2i(-1, -1)
+	_armed_room = Vector2i(-1, -1)
 	_hero_pop = 0.0
 	_hero_facing = 1.0
-	_death_t = 1.0 if is_dead else 0.0
+	_death_t = 0.0
 	_scroll_floors = 0.0
 	_target_scroll_floors = 0.0
 	_particles.clear()
@@ -210,6 +232,7 @@ func load_from_checkpoint(lvl: Dictionary, board_state: Dictionary, fog: bool, f
 	last_death_reason = String(board_state.get("death_reason", ""))
 	_animating = false
 	_hovered_room = Vector2i(-1, -1)
+	_armed_room = Vector2i(-1, -1)
 	_hero_pop = 0.0
 	_hero_facing = 1.0
 	_death_t = 1.0 if is_dead else 0.0
@@ -316,10 +339,10 @@ func _max_scroll_floors() -> float:
 func _default_tip_text() -> String:
 	var has_tall := _max_scroll_floors() > 0.0
 	if fog_enabled:
-		return "迷雾模式：每塔仅显未击败的最下 %d 层 · 每上新层塔身自动下降 1 层！" % fog_visible_floors
+		return I18n.tr_fmt("tip_default_fog", [fog_visible_floors])
 	if has_tall:
-		return "点击未封锁房间发起挑战！每上新层塔身下降 1 层（滚轮可预览上方楼层）"
-	return "点击任意未封锁的房间发起挑战！（快捷键：Z 回退 · R 重开 · ESC 主菜单）"
+		return I18n.tr_key("tip_default_tall")
+	return I18n.tr_key("tip_default")
 
 
 func restart_level() -> void:
@@ -356,6 +379,7 @@ func undo_move() -> bool:
 	is_ended = false
 	is_dead = false
 	last_death_reason = ""
+	_armed_room = Vector2i(-1, -1)
 	_target_scroll_floors = 0.0
 	_recompute_layout()
 	_hero_draw_pos = _get_hero_anchor(hero_room)
@@ -410,8 +434,8 @@ func get_dynamic_hint() -> String:
 		if t >= 0 and t < towers.size() and f >= 0 and f < towers[t].size():
 			var room: Dictionary = towers[t][f]
 			if not bool(room.get("cleared", false)) and not is_room_locked(t, f) and is_room_visible(t, f):
-				return "建议下一步挑战「魔塔%d」" % (t + 1)
-	return String(level_dict.get("hint", "合理安排击杀与增益顺序，战力严格大于敌人即可击杀！"))
+				return I18n.tr_fmt("hint_next_tower", [t + 1])
+	return I18n.tr_key("hint_fallback")
 
 
 func _recompute_layout() -> void:
@@ -449,7 +473,7 @@ func _recompute_layout() -> void:
 		gap = 28.0
 
 	var total_w := hero_w + gap * float(num_towers) + room_w * float(num_towers)
-	var max_w := vp.x - 48.0
+	var max_w := vp.x - 104.0 # Leave clean margin for right-side scroll buttons on tall levels
 	if total_w > max_w:
 		var shrink := max_w / total_w
 		room_w *= shrink
@@ -474,6 +498,12 @@ func _recompute_layout() -> void:
 			var ry := _ground_y - (visual_row + 1.0) * floor_h
 			_room_rects[Vector2i(t_idx, f_idx)] = Rect2(cur_x, ry, room_w, floor_h)
 		cur_x += room_w + gap
+
+	# Right-margin interactive scroll buttons for non-wheel / mobile / trackpad players
+	var btn_x := vp.x - 58.0
+	var mid_y := (_top_clip_y + _ground_y) * 0.5
+	_scroll_up_rect = Rect2(btn_x, mid_y - 54.0, 44.0, 44.0)
+	_scroll_down_rect = Rect2(btn_x, mid_y + 10.0, 44.0, 44.0)
 
 
 func _get_hero_anchor(room_coord: Vector2i) -> Vector2:
@@ -596,6 +626,15 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if demo_mode or is_ended or _animating:
 		return
+	if event is InputEventScreenDrag:
+		var max_sc := _max_scroll_floors()
+		if max_sc > 0.0:
+			_touch_drag_accum += event.relative.y
+			if absf(_touch_drag_accum) >= 34.0:
+				var delta_floors := _touch_drag_accum / 68.0
+				_target_scroll_floors = clampf(_target_scroll_floors + delta_floors, 0.0, max_sc)
+				_touch_drag_accum = 0.0
+		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			var max_sc := _max_scroll_floors()
@@ -608,15 +647,54 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			var mp: Vector2 = make_input_local(event).position
+			# Check right-margin scroll buttons first
+			if _max_scroll_floors() > 0.0:
+				if _scroll_up_rect.has_point(mp):
+					if sfx != null:
+						sfx.play("click")
+					_target_scroll_floors = clampf(_target_scroll_floors + 1.0, 0.0, _max_scroll_floors())
+					return
+				if _scroll_down_rect.has_point(mp):
+					if sfx != null:
+						sfx.play("click")
+					_target_scroll_floors = clampf(_target_scroll_floors - 1.0, 0.0, _max_scroll_floors())
+					return
 			var hit := _hit_test_room(mp)
 			if hit.x >= 0:
-				_try_enter_room(hit)
+				_handle_room_click(hit)
+			else:
+				_armed_room = Vector2i(-1, -1)
+				_update_hover_tooltip()
 	elif event is InputEventMouseMotion:
 		var mp: Vector2 = make_input_local(event).position
 		var hit := _hit_test_room(mp)
 		if hit != _hovered_room:
 			_hovered_room = hit
 			_update_hover_tooltip()
+
+
+func _handle_room_click(coord: Vector2i) -> void:
+	var t := coord.x
+	var f := coord.y
+	var room: Dictionary = towers[t][f]
+	if bool(room["cleared"]):
+		_armed_room = Vector2i(-1, -1)
+		return
+	if not is_room_visible(t, f) or is_room_locked(t, f):
+		_armed_room = Vector2i(-1, -1)
+		_try_enter_room(coord)
+		return
+	if touch_confirm:
+		if _armed_room != coord:
+			_armed_room = coord
+			_hovered_room = coord
+			if sfx != null:
+				sfx.play("click", 1.12)
+			_update_hover_tooltip()
+			queue_redraw()
+			return
+		_armed_room = Vector2i(-1, -1)
+	_try_enter_room(coord)
 
 
 func _hit_test_room(pos: Vector2) -> Vector2i:
@@ -638,11 +716,12 @@ func _hit_test_room(pos: Vector2) -> Vector2i:
 
 
 func _update_hover_tooltip() -> void:
-	if _hovered_room.x < 0:
+	var focus := _armed_room if (touch_confirm and _armed_room.x >= 0) else _hovered_room
+	if focus.x < 0:
 		hover_changed.emit(_default_tip_text())
 		return
-	var t := _hovered_room.x
-	var f := _hovered_room.y
+	var t := focus.x
+	var f := focus.y
 	if t >= towers.size() or f >= towers[t].size():
 		hover_changed.emit(_default_tip_text())
 		return
@@ -650,6 +729,8 @@ func _update_hover_tooltip() -> void:
 	var visible := is_room_visible(t, f)
 	var locked := is_room_locked(t, f)
 	var tip := LevelData.get_room_tooltip(room, int(room["cur_val"]), hero_power, locked, not visible, f + 1)
+	if touch_confirm and _armed_room == focus and visible and not locked and not bool(room["cleared"]):
+		tip += I18n.tr_key("tip_tap_confirm_suffix")
 	hover_changed.emit(tip)
 
 
@@ -664,18 +745,19 @@ func _try_enter_room(coord: Vector2i) -> void:
 			sfx.play("locked")
 		_shake_amp = 4.0
 		var r_fog: Rect2 = _room_rects[coord]
-		_spawn_floater(r_fog.get_center(), "迷雾笼罩!", Color(0.72, 0.78, 0.96))
+		_spawn_floater(r_fog.get_center(), I18n.tr_key("flt_fog"), Color(0.72, 0.78, 0.96))
 		return
 	if is_room_locked(t, f):
 		if sfx != null:
 			sfx.play("locked")
 		_shake_amp = 4.0
 		var r: Rect2 = _room_rects[coord]
-		_spawn_floater(r.get_center(), "需先清空楼下!", Color(1.0, 0.78, 0.3))
+		_spawn_floater(r.get_center(), I18n.tr_key("flt_locked"), Color(1.0, 0.78, 0.3))
 		return
 
 	_target_scroll_floors = 0.0
 	_scroll_floors = 0.0
+	_armed_room = Vector2i(-1, -1)
 	_recompute_layout()
 
 	var col_snap: Array = []
@@ -741,12 +823,12 @@ func _resolve_room_entry(coord: Vector2i) -> void:
 			else:
 				died = true
 				if hero_power == val:
-					death_reason = "你的战力（%d）与敌人（%d）相同——规则要求「严格大于」才能获胜，你阵亡了！" % [hero_power, val]
+					death_reason = I18n.tr_fmt("die_equal", [hero_power, val])
 				else:
-					death_reason = "敌人战力（%d）高于你的战力（%d），挑战失败！" % [val, hero_power]
+					death_reason = I18n.tr_fmt("die_higher", [val, hero_power])
 				_spawn_slash(center, Color(1.0, 0.22, 0.22))
 				_spawn_burst(center, Color(1.0, 0.2, 0.2), 28)
-				_spawn_floater(center + Vector2(0, -24), "战力不足!", Color(1.0, 0.35, 0.35))
+				_spawn_floater(center + Vector2(0, -24), I18n.tr_key("flt_weak"), Color(1.0, 0.35, 0.35))
 				_shake_amp = 15.0
 				if sfx != null:
 					sfx.play("defeat")
@@ -768,7 +850,7 @@ func _resolve_room_entry(coord: Vector2i) -> void:
 			_hero_draw_pos = _get_hero_anchor(coord)
 			_hero_pop = 1.25
 			_spawn_burst(center, Color(1.0, 0.85, 0.22), 30)
-			_spawn_floater(center + Vector2(0, -28), "×%d 爆发!" % val, Color(1.0, 0.9, 0.3))
+			_spawn_floater(center + Vector2(0, -28), I18n.tr_fmt("flt_mul_burst", [val]), Color(1.0, 0.9, 0.3))
 			_shake_amp = 10.0
 			if sfx != null:
 				sfx.play("buff_mul")
@@ -777,9 +859,9 @@ func _resolve_room_entry(coord: Vector2i) -> void:
 			if hero_power <= 0:
 				hero_power = 0
 				died = true
-				death_reason = "踏入诅咒陷阱（-%d）后战力归零，你倒在了塔中！" % val
+				death_reason = I18n.tr_fmt("die_trap_sub", [val])
 				_spawn_burst(center, Color(0.7, 0.2, 1.0), 26)
-				_spawn_floater(center + Vector2(0, -24), "战力归零!", Color(1.0, 0.35, 0.45))
+				_spawn_floater(center + Vector2(0, -24), I18n.tr_key("flt_zero"), Color(1.0, 0.35, 0.45))
 				_shake_amp = 14.0
 				if sfx != null:
 					sfx.play("defeat")
@@ -798,9 +880,9 @@ func _resolve_room_entry(coord: Vector2i) -> void:
 			if hero_power <= 0:
 				hero_power = 0
 				died = true
-				death_reason = "穿过虚空裂隙（÷%d）后战力归零，你被虚空吞噬了！" % val
+				death_reason = I18n.tr_fmt("die_trap_div", [val])
 				_spawn_burst(center, Color(0.7, 0.2, 1.0), 26)
-				_spawn_floater(center + Vector2(0, -24), "战力归零!", Color(1.0, 0.35, 0.45))
+				_spawn_floater(center + Vector2(0, -24), I18n.tr_key("flt_zero"), Color(1.0, 0.35, 0.45))
 				_shake_amp = 14.0
 				if sfx != null:
 					sfx.play("defeat")
@@ -829,6 +911,7 @@ func _resolve_room_entry(coord: Vector2i) -> void:
 		return
 
 	steps += 1
+	room_conquered.emit()
 
 	if t < tower_collapse.size() and f > tower_collapse[t]:
 		tower_collapse[t] = f
@@ -843,7 +926,7 @@ func _resolve_room_entry(coord: Vector2i) -> void:
 			var above_rect: Rect2 = _room_rects[Vector2i(t, f + 1)]
 			var seam_pos := Vector2(above_rect.get_center().x, above_rect.end.y)
 			_spawn_burst(seam_pos, Color(0.95, 0.82, 0.45), 14)
-			_spawn_floater(seam_pos + Vector2(0, -14), "破封!", Color(1.0, 0.88, 0.42))
+			_spawn_floater(seam_pos + Vector2(0, -14), I18n.tr_key("flt_unlock"), Color(1.0, 0.88, 0.42))
 			if sfx != null and not won_level:
 				sfx.play("unlock")
 
@@ -853,7 +936,7 @@ func _resolve_room_entry(coord: Vector2i) -> void:
 				var rev_rect: Rect2 = _room_rects[Vector2i(t, fi)]
 				if rev_rect.position.y >= _top_clip_y - _room_size.y:
 					_spawn_burst(rev_rect.get_center(), Color(0.55, 0.85, 1.0), 16)
-					_spawn_floater(rev_rect.get_center() + Vector2(0, -10), "迷雾散去!", Color(0.68, 0.92, 1.0))
+					_spawn_floater(rev_rect.get_center() + Vector2(0, -10), I18n.tr_key("flt_reveal"), Color(0.68, 0.92, 1.0))
 				if sfx != null:
 					sfx.play("reveal")
 
@@ -948,15 +1031,17 @@ func _draw() -> void:
 	_draw_tower_labels()
 	_draw_hero_pedestal()
 
-	if not _animating and not is_ended and _hovered_room.x >= 0:
-		if _hovered_room.x < towers.size() and _hovered_room.y < towers[_hovered_room.x].size():
-			var hr: Dictionary = towers[_hovered_room.x][_hovered_room.y]
-			if not bool(hr["cleared"]) and is_room_visible(_hovered_room.x, _hovered_room.y) and not is_room_locked(_hovered_room.x, _hovered_room.y):
-				var target_center: Vector2 = _room_rects[_hovered_room].get_center()
+	var arc_target := _armed_room if (touch_confirm and _armed_room.x >= 0) else _hovered_room
+	if not _animating and not is_ended and arc_target.x >= 0:
+		if arc_target.x < towers.size() and arc_target.y < towers[arc_target.x].size():
+			var hr: Dictionary = towers[arc_target.x][arc_target.y]
+			if not bool(hr["cleared"]) and is_room_visible(arc_target.x, arc_target.y) and not is_room_locked(arc_target.x, arc_target.y):
+				var target_center: Vector2 = _room_rects[arc_target].get_center()
 				if target_center.y >= _top_clip_y and target_center.y <= _ground_y:
 					_draw_attack_arc(_hero_draw_pos + Vector2(0, -34 * _unit_scale), target_center)
 
 	_draw_hero_character(_hero_draw_pos)
+	_draw_scroll_controls()
 
 	_draw_slashes()
 	_draw_particles()
@@ -964,6 +1049,27 @@ func _draw() -> void:
 	_draw_embers()
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_scroll_controls() -> void:
+	var max_sc := _max_scroll_floors()
+	if max_sc <= 0.0:
+		return
+	var can_up := _target_scroll_floors < max_sc - 0.05
+	var can_down := _target_scroll_floors > 0.05
+
+	var bg_on := Color(0.14, 0.16, 0.28, 0.92)
+	var bg_off := Color(0.10, 0.11, 0.18, 0.45)
+	var bd_on := Color(1.0, 0.84, 0.36, 0.90)
+	var bd_off := Color(0.36, 0.40, 0.54, 0.40)
+
+	draw_rect(_scroll_up_rect, bg_on if can_up else bg_off)
+	draw_rect(_scroll_up_rect, bd_on if can_up else bd_off, false, 2.0)
+	_draw_centered_text(_scroll_up_rect.get_center(), "▲", 18, Color(1.0, 0.94, 0.70) if can_up else Color(0.5, 0.52, 0.62, 0.55))
+
+	draw_rect(_scroll_down_rect, bg_on if can_down else bg_off)
+	draw_rect(_scroll_down_rect, bd_on if can_down else bd_off, false, 2.0)
+	_draw_centered_text(_scroll_down_rect.get_center(), "▼", 18, Color(1.0, 0.94, 0.70) if can_down else Color(0.5, 0.52, 0.62, 0.55))
 
 
 func _draw_backdrop_sky(vp: Vector2) -> void:
@@ -974,14 +1080,12 @@ func _draw_backdrop_sky(vp: Vector2) -> void:
 		var draw_s := tex_s * scale_f
 		var offset := (vp - draw_s) * 0.5
 		draw_texture_rect(bg_tex, Rect2(offset, draw_s), false, Color(0.76, 0.76, 0.84, 1.0))
-		# Subtle dark atmosphere overlay so foreground towers & HUD stay ultra legible
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.05, 0.05, 0.11, 0.24))
 		for s in _stars:
 			var a := 0.22 + 0.45 * (0.5 + 0.5 * sin(_time * float(s["speed"]) + float(s["phase"])))
 			draw_circle(s["pos"], float(s["r"]), Color(0.95, 0.96, 1.0, a))
 		return
 
-	# Procedural fallback
 	var bands := 14
 	var top_col := Color(0.06, 0.08, 0.16)
 	var mid_col := Color(0.13, 0.11, 0.24)
@@ -993,21 +1097,11 @@ func _draw_backdrop_sky(vp: Vector2) -> void:
 		var c := top_col.lerp(mid_col, t0 * 2.0) if t0 < 0.5 else mid_col.lerp(bot_col, (t0 - 0.5) * 2.0)
 		draw_rect(Rect2(0.0, y0, vp.x, h), c)
 
-	var moon_pos := Vector2(vp.x * 0.84, 150.0)
-	draw_circle(moon_pos, 96.0, Color(0.95, 0.86, 0.65, 0.05))
-	draw_circle(moon_pos, 58.0, Color(0.95, 0.88, 0.72, 0.09))
-	draw_circle(moon_pos, 32.0, Color(0.98, 0.94, 0.82, 0.85))
-
-	for s in _stars:
-		var a := 0.3 + 0.55 * (0.5 + 0.5 * sin(_time * float(s["speed"]) + float(s["phase"])))
-		draw_circle(s["pos"], float(s["r"]), Color(0.95, 0.96, 1.0, a))
-
 
 func _draw_ground_terrace(vp: Vector2) -> void:
 	var g_h := maxf(100.0, vp.y - _ground_y + 40.0)
 	var ground_tex := _get_tex("ground_terrace")
 	if ground_tex != null:
-		# Flip vertically so the flat stone top ledge sits cleanly along _ground_y
 		draw_set_transform(_shake_offset + Vector2(0.0, _ground_y + g_h), 0.0, Vector2(1.0, -1.0))
 		draw_texture_rect(ground_tex, Rect2(0.0, 0.0, vp.x, g_h), false, Color(0.76, 0.74, 0.84, 1.0))
 		draw_set_transform(_shake_offset, 0.0, Vector2.ONE)
@@ -1062,16 +1156,13 @@ func _draw_hero_pedestal() -> void:
 		var ph := pw * (240.0 / 320.0)
 		var pr := Rect2(r.get_center().x - pw * 0.5, _ground_y - ph + 4.0, pw, ph)
 		draw_texture_rect(ped_tex, pr, false, Color(0.76, 0.80, 0.96, 1.0))
-		_draw_centered_text(Vector2(r.get_center().x, _ground_y + 18), "勇者起点", 14, Color(0.76, 0.88, 1.0, 0.95))
+		_draw_centered_text(Vector2(r.get_center().x, _ground_y + 18), I18n.tr_key("pedestal_label"), 14, Color(0.76, 0.88, 1.0, 0.95))
 		return
 
 	draw_rect(Rect2(r.position.x + 8, r.position.y + 8, r.size.x, r.size.y), Color(0, 0, 0, 0.38))
 	draw_rect(r, Color(0.16, 0.20, 0.32))
-	var inner := r.grow_individual(-12, -12, -12, -6)
-	draw_rect(inner, Color(0.10, 0.14, 0.24))
 	draw_rect(r, Color(0.38, 0.56, 0.84), false, 3.0)
-	_draw_battlements(r, Color(0.20, 0.26, 0.40), Color(0.42, 0.60, 0.88))
-	_draw_centered_text(Vector2(r.get_center().x, r.end.y + 18), "勇者起点", 14, Color(0.66, 0.82, 1.0, 0.9))
+	_draw_centered_text(Vector2(r.get_center().x, r.end.y + 18), I18n.tr_key("pedestal_label"), 14, Color(0.66, 0.82, 1.0, 0.9))
 
 
 func _draw_tower(t_idx: int) -> void:
@@ -1115,23 +1206,13 @@ func _draw_tower(t_idx: int) -> void:
 			draw_texture_rect(bat_tex, Rect2(shell_rect.get_center().x - bw * 0.5, shell_rect.position.y - bh + 8.0, bw, bh), false)
 		else:
 			_draw_battlements(shell_rect, Color(0.25, 0.21, 0.28), Color(0.46, 0.38, 0.48))
-			var pole := Vector2(shell_rect.get_center().x, shell_rect.position.y - 14)
-			draw_line(pole, pole + Vector2(0, -24), Color(0.7, 0.64, 0.68), 2.5)
-			var wave := sin(_time * 4.0 + float(t_idx)) * 4.0
-			draw_colored_polygon(PackedVector2Array([
-				pole + Vector2(1, -24),
-				pole + Vector2(22, -18 + wave),
-				pole + Vector2(1, -12),
-			]), Color(0.84, 0.22, 0.26))
 	else:
 		var hidden_above := maxi(1, int(ceil(top_v_row - float(MAX_VISIBLE_ROWS) + 1.0)))
 		var cap_r := Rect2(cur_x - 2, visible_top_y - 14, room_w + 4, 24)
 		draw_rect(cap_r, Color(0.14, 0.13, 0.22, 0.94))
 		draw_rect(cap_r, Color(0.68, 0.60, 0.86, 0.85), false, 2.0)
-		var cap_txt := "▲ 上方还有 %d 层" % hidden_above
-		if not fog_enabled:
-			cap_txt = "▲ +%d 层 (滚轮查看)" % hidden_above
-		_draw_centered_text(cap_r.get_center(), cap_txt, 12, Color(0.95, 0.88, 0.56))
+		var cap_txt := I18n.tr_fmt("tower_above_fog", [hidden_above]) if fog_enabled else I18n.tr_fmt("tower_above_scroll", [hidden_above])
+		_draw_centered_text(cap_r.get_center(), cap_txt, 11, Color(0.95, 0.88, 0.56))
 
 
 func _draw_tower_labels() -> void:
@@ -1145,10 +1226,8 @@ func _draw_tower_labels() -> void:
 			if bool(r.get("cleared", false)):
 				cleared_cnt += 1
 		var cx := _tower_x[t_idx] + _room_size.x * 0.5
-		var base_name := "魔塔 %d" % (t_idx + 1) if towers.size() > 1 else "魔物之塔"
-		var status_txt := "%s (%d/%d层)" % [base_name, cleared_cnt, tower.size()]
-		if col > 0:
-			status_txt = "%s · 已登%d/%d层" % [base_name, cleared_cnt, tower.size()]
+		var base_name := I18n.tr_fmt("tower_n", [t_idx + 1]) if towers.size() > 1 else I18n.tr_key("tower_single")
+		var status_txt := I18n.tr_fmt("tower_status_climbed" if col > 0 else "tower_status_base", [base_name, cleared_cnt, tower.size()])
 		_draw_centered_text(Vector2(cx, _ground_y + 18), status_txt, 13, Color(0.92, 0.88, 0.98, 0.95))
 
 
@@ -1169,10 +1248,10 @@ func _draw_room(coord: Vector2i, rect: Rect2, room: Dictionary) -> void:
 	var cleared: bool = bool(room["cleared"])
 	var visible := is_room_visible(coord.x, coord.y)
 	var locked := is_room_locked(coord.x, coord.y)
-	var hovered := (_hovered_room == coord) and not cleared and not is_ended
+	var armed := (touch_confirm and _armed_room == coord and not cleared and not is_ended)
+	var hovered := ((_hovered_room == coord) or armed) and not cleared and not is_ended
 	var inner := rect.grow_individual(-7, -5, -7, -4)
 
-	# Fog-of-war shrouded room (Hard / Hell mode)
 	if not visible:
 		draw_rect(inner, Color(0.12, 0.10, 0.20, 0.98))
 		var fog_tex := _get_tex("overlay_fog_room")
@@ -1182,15 +1261,10 @@ func _draw_room(coord: Vector2i, rect: Rect2, room: Dictionary) -> void:
 			var pulse_a := 0.80 + 0.12 * sin(_time * 2.2 + float(coord.x * 5 + coord.y * 11))
 			draw_texture_rect(fog_tex, inner, false, Color(0.76, 0.72, 0.94, pulse_a))
 			draw_rect(inner, Color(0.05, 0.04, 0.12, 0.36))
-		else:
-			for k in range(3):
-				var drift := sin(_time * (1.2 + float(k) * 0.4) + float(coord.x * 5 + coord.y * 11 + k * 2)) * (inner.size.x * 0.18)
-				var ry := cy + float(k - 1) * (inner.size.y * 0.18)
-				_draw_oval(Vector2(cx + drift, ry), inner.size.x * 0.34, inner.size.y * 0.22, Color(0.24, 0.26, 0.42, 0.20))
 		draw_rect(inner, Color(0.40, 0.38, 0.62, 0.72), false, 2.0)
 		draw_line(Vector2(rect.position.x, rect.end.y), Vector2(rect.end.x, rect.end.y), Color(0.36, 0.31, 0.42), 4.0)
 		_draw_centered_text(Vector2(cx, cy - 6), "?", int(round(28.0 * _unit_scale)), Color(0.92, 0.90, 1.0, 0.92))
-		_draw_centered_text(Vector2(cx, cy + 18 * _unit_scale), "未知区域", 12, Color(0.82, 0.82, 0.96, 0.88))
+		_draw_centered_text(Vector2(cx, cy + 18 * _unit_scale), I18n.tr_key("room_unknown"), 12, Color(0.82, 0.82, 0.96, 0.88))
 		_draw_floor_badge(inner, coord.y + 1, Color(0.76, 0.78, 0.95, 0.8))
 		if hovered:
 			draw_rect(inner.grow(2.0), Color(0.68, 0.72, 1.0, 0.82), false, 2.5)
@@ -1199,7 +1273,6 @@ func _draw_room(coord: Vector2i, rect: Rect2, room: Dictionary) -> void:
 	var rtype: String = room["type"]
 	var val: int = int(room["cur_val"])
 
-	# Room backdrop texture or procedural fallback
 	var room_tex := _get_tex("tower_room_cleared") if cleared else _get_tex("tower_room_bg")
 	if room_tex != null:
 		var tint := Color(0.86, 0.86, 0.94, 1.0)
@@ -1216,23 +1289,9 @@ func _draw_room(coord: Vector2i, rect: Rect2, room: Dictionary) -> void:
 		elif rtype == "grow_enemy":
 			tint = Color(1.0, 0.76, 0.62, 1.0)
 		draw_texture_rect(room_tex, inner, false, tint)
-		# Soft dark scrim so foreground sprites & numbers always stand out crisply
 		draw_rect(inner, Color(0.05, 0.05, 0.10, 0.28 if not cleared else 0.32))
 	else:
-		var bg_col := Color(0.14, 0.12, 0.18)
-		if cleared:
-			bg_col = Color(0.12, 0.18, 0.20, 0.9)
-		elif rtype == "boss":
-			bg_col = Color(0.24, 0.10, 0.14)
-		elif rtype == "buff_mul":
-			bg_col = Color(0.22, 0.18, 0.10)
-		elif rtype == "buff_add":
-			bg_col = Color(0.10, 0.20, 0.18)
-		elif rtype == "trap_sub" or rtype == "trap_div":
-			bg_col = Color(0.18, 0.10, 0.24)
-		elif rtype == "grow_enemy":
-			bg_col = Color(0.24, 0.13, 0.10)
-		draw_rect(inner, bg_col)
+		draw_rect(inner, Color(0.14, 0.12, 0.18))
 
 	draw_line(Vector2(rect.position.x, rect.end.y), Vector2(rect.end.x, rect.end.y), Color(0.36, 0.31, 0.42), 4.0)
 	_draw_floor_badge(inner, coord.y + 1, Color(0.92, 0.90, 0.98, 0.72))
@@ -1240,7 +1299,7 @@ func _draw_room(coord: Vector2i, rect: Rect2, room: Dictionary) -> void:
 	var foot_pos := Vector2(rect.get_center().x, rect.end.y - 7.0 * _unit_scale)
 	if cleared:
 		if hero_room != coord:
-			_draw_centered_text(rect.get_center(), "已清空", 14, Color(0.62, 0.88, 0.78, 0.68))
+			_draw_centered_text(rect.get_center(), I18n.tr_key("room_cleared"), 14, Color(0.62, 0.88, 0.78, 0.68))
 	else:
 		var pulse_s := 1.0 + float(room.get("pulse", 0.0)) * 0.18
 		match rtype:
@@ -1259,29 +1318,46 @@ func _draw_room(coord: Vector2i, rect: Rect2, room: Dictionary) -> void:
 			"trap_div":
 				_draw_trap_div(foot_pos, val)
 
+		# Optional intuitive Win / Lethal indicator badge for unlocked visible rooms
+		if combat_hints and not locked and not is_ended:
+			_draw_combat_hint_badge(inner, rtype, val)
+
 	if locked and not cleared:
 		draw_rect(inner, Color(0.04, 0.04, 0.08, 0.38))
 		var chain_tex := _get_tex("overlay_sealed_chain")
 		if chain_tex != null:
 			draw_texture_rect(chain_tex, inner, false, Color(1.0, 1.0, 1.0, 0.76))
-		else:
-			var bar_y := rect.end.y - 4.0
-			draw_line(Vector2(rect.position.x + 8, bar_y), Vector2(rect.end.x - 8, bar_y), Color(0.55, 0.58, 0.66), 4.5)
-			draw_line(inner.position + Vector2(6, 6), inner.end - Vector2(6, 6), Color(0.48, 0.52, 0.60, 0.52), 2.5)
-			draw_line(Vector2(inner.end.x - 6, inner.position.y + 6), Vector2(inner.position.x + 6, inner.end.y - 6), Color(0.48, 0.52, 0.60, 0.52), 2.5)
-			var lp := Vector2(rect.get_center().x, rect.end.y - 11.0)
-			draw_arc(lp + Vector2(0, -7), 6.5, PI, TAU, 12, Color(0.82, 0.84, 0.90), 2.5)
-			draw_rect(Rect2(lp.x - 9, lp.y - 7, 18, 13), Color(0.85, 0.68, 0.25))
-			draw_rect(Rect2(lp.x - 9, lp.y - 7, 18, 13), Color(0.25, 0.18, 0.05), false, 1.8)
-			draw_circle(lp + Vector2(0, -1), 2.2, Color(0.18, 0.14, 0.08))
-
-		# Re-draw power pill lightly ON TOP of chains so player can still read sealed room values clearly!
 		_draw_room_value_pill_overlay(foot_pos, room)
 
 	if hovered:
-		var glow_col := Color(1.0, 0.86, 0.30, 0.95) if not locked else Color(0.95, 0.35, 0.35, 0.85)
-		draw_rect(inner, Color(glow_col.r, glow_col.g, glow_col.b, 0.14))
-		draw_rect(inner.grow(2.0), glow_col, false, 3.0)
+		var glow_col := Color(0.38, 1.0, 0.68, 0.98) if armed else (Color(1.0, 0.86, 0.30, 0.95) if not locked else Color(0.95, 0.35, 0.35, 0.85))
+		draw_rect(inner, Color(glow_col.r, glow_col.g, glow_col.b, 0.16 if armed else 0.13))
+		draw_rect(inner.grow(2.0), glow_col, false, 3.5 if armed else 3.0)
+
+
+func _draw_combat_hint_badge(inner: Rect2, rtype: String, val: int) -> void:
+	var badge_pos := Vector2(inner.position.x + 15.0, inner.position.y + 15.0)
+	match rtype:
+		"enemy", "grow_enemy", "boss":
+			if hero_power > val:
+				draw_circle(badge_pos, 9.0, Color(0.10, 0.62, 0.36, 0.92))
+				draw_arc(badge_pos, 9.0, 0.0, TAU, 16, Color(0.55, 1.0, 0.76), 1.6)
+				_draw_centered_text(badge_pos, "✓", 12, Color.WHITE)
+			else:
+				var pulse := 0.72 + 0.28 * sin(_time * 6.0)
+				draw_circle(badge_pos, 9.0, Color(0.76, 0.12, 0.16, 0.92 * pulse))
+				draw_arc(badge_pos, 9.0, 0.0, TAU, 16, Color(1.0, 0.56, 0.52), 1.6)
+				_draw_centered_text(badge_pos, "!", 13, Color.WHITE)
+		"trap_sub":
+			if hero_power - val <= 0:
+				draw_circle(badge_pos, 9.0, Color(0.76, 0.12, 0.16, 0.92))
+				draw_arc(badge_pos, 9.0, 0.0, TAU, 16, Color(1.0, 0.56, 0.52), 1.6)
+				_draw_centered_text(badge_pos, "!", 13, Color.WHITE)
+		"trap_div":
+			if int(hero_power / maxi(1, val)) <= 0:
+				draw_circle(badge_pos, 9.0, Color(0.76, 0.12, 0.16, 0.92))
+				draw_arc(badge_pos, 9.0, 0.0, TAU, 16, Color(1.0, 0.56, 0.52), 1.6)
+				_draw_centered_text(badge_pos, "!", 13, Color.WHITE)
 
 
 func _draw_room_value_pill_overlay(foot: Vector2, room: Dictionary) -> void:
@@ -1351,7 +1427,6 @@ func _draw_hero_character(foot: Vector2, is_demo: bool = false, demo_val: int = 
 
 	if is_dead:
 		if hero_tex != null:
-			# Reuse the exact same hero_idle sprite toppling backwards so character identity stays 100% consistent
 			var eased := 1.0 - pow(1.0 - _death_t, 3.0)
 			var fall_dir := -1.0 if _hero_facing >= 0.0 else 1.0
 			var rot := fall_dir * eased * (PI * 0.46)
@@ -1363,7 +1438,6 @@ func _draw_hero_character(foot: Vector2, is_demo: bool = false, demo_val: int = 
 			_draw_power_pill(p + Vector2(0, -64 * s), str(hero_power), Color(0.55, 0.16, 0.18), Color(1.0, 0.5, 0.5), s)
 			return
 		draw_rect(Rect2(p.x - 20 * s, p.y - 13 * s, 40 * s, 13 * s), Color(0.32, 0.42, 0.58))
-		draw_circle(p + Vector2(-13 * s, -17 * s), 10.0 * s, Color(0.65, 0.72, 0.82))
 		_draw_centered_text(p + Vector2(0, -32 * s), "×_×", int(round(17 * s)), Color(1.0, 0.35, 0.35))
 		_draw_power_pill(p + Vector2(0, -58 * s), str(hero_power), Color(0.55, 0.16, 0.18), Color(1.0, 0.5, 0.5), s)
 		return
@@ -1377,16 +1451,7 @@ func _draw_hero_character(foot: Vector2, is_demo: bool = false, demo_val: int = 
 		_draw_power_pill(p + Vector2(0, pill_y), str(p_val), Color(0.12, 0.44, 0.88), Color(1.0, 0.88, 0.38), pop_scale)
 		return
 
-	# Procedural fallback
-	var f := _hero_facing
-	var cape_sway := sin(_time * 5.0) * 4.0 * s
-	draw_colored_polygon(PackedVector2Array([
-		p + Vector2(-6 * f * s, -36 * s),
-		p + Vector2((-22 * s + cape_sway) * f, -9 * s),
-		p + Vector2(-7 * f * s, -7 * s),
-	]), Color(0.86, 0.20, 0.24))
 	draw_rect(Rect2(p.x - 12 * s, p.y - 36 * s, 24 * s, 26 * s), Color(0.30, 0.54, 0.92))
-	draw_circle(p + Vector2(0, -45 * s), 12.5 * s, Color(0.76, 0.84, 0.94))
 	_draw_power_pill(p + Vector2(0, -72 * s), str(p_val), Color(0.12, 0.44, 0.88), Color(1.0, 0.88, 0.38), pop_scale)
 
 
@@ -1448,7 +1513,6 @@ func _draw_enemy_boss(foot: Vector2, val: int, is_demo: bool = false) -> void:
 		return
 
 	draw_rect(Rect2(p.x - 16 * s, p.y - 40 * s, 32 * s, 29 * s), Color(0.24, 0.10, 0.16))
-	draw_circle(p + Vector2(0, -49 * s), 13.5 * s, Color(0.58, 0.12, 0.18))
 	_draw_power_pill(p + Vector2(0, -78 * s), pill_txt, Color(0.62, 0.06, 0.12), Color(1.0, 0.84, 0.24), s * 1.04)
 
 

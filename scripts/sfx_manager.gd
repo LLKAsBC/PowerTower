@@ -66,6 +66,13 @@ func apply_settings(settings: Dictionary) -> void:
 				_bgm_player.stop()
 
 
+func ensure_bgm_playing() -> void:
+	# Web browsers block audio autoplay until the first user gesture
+	if bgm_enabled and bgm_volume > 0.001 and _bgm_player != null and _bgm_player.stream != null:
+		if not _bgm_player.playing:
+			_bgm_player.play()
+
+
 func play(sfx_name: String, pitch: float = 1.0) -> void:
 	if not enabled or sfx_volume <= 0.001:
 		return

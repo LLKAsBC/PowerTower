@@ -1,7 +1,9 @@
 class_name LevelData
 extends RefCounted
 
-const SAVE_PATH := "user://idiot_game_save.json"
+const APP_VERSION := "v1.1.0"
+const SAVE_PATH := "user://power_tower_save.json"
+const LEGACY_SAVE_FILE := "idiot_game_save.json"
 
 const DIFF_EASY := "easy"
 const DIFF_NORMAL := "normal"
@@ -11,19 +13,6 @@ const DIFFICULTY_ORDER := [DIFF_EASY, DIFF_NORMAL, DIFF_HARD, DIFF_HELL]
 const HELL_UNLOCK_LEVEL := 5
 const MAX_HISTORY_ITEMS := 100
 
-const LEVEL_THEMES := [
-	{"name": "暮光哨塔", "sub": "黑夜降临，踏入魔塔的第一步。"},
-	{"name": "双塔试炼", "sub": "权衡顺序，在两座高塔间寻找最优路线。"},
-	{"name": "铁链禁域", "sub": "自下而上破除封锁，积蓄破局之力。"},
-	{"name": "诅咒回廊", "sub": "陷阱背后常藏重宝，敢于舍弃方能变强。"},
-	{"name": "饥饿兽窟", "sub": "成长魔兽每步变强，时机稍纵即逝。"},
-	{"name": "虚空裂隙", "sub": "战力最小时穿越裂隙，损失方可降到最低。"},
-	{"name": "算术迷阵", "sub": "加减乘除交织，每一步都关乎生死。"},
-	{"name": "暗影要塞", "sub": "魔塔层数渐高，唯有精密推演方能登顶。"},
-	{"name": "猩红魔域", "sub": "高阶魔兽盘踞其间，容错率不断收窄。"},
-	{"name": "无尽深渊", "sub": "越往深处越是凶险，数字之巅永无止境。"},
-]
-
 
 static func get_difficulty_config(diff_key: String) -> Dictionary:
 	match diff_key:
@@ -31,8 +20,8 @@ static func get_difficulty_config(diff_key: String) -> Dictionary:
 			return {
 				"key": DIFF_EASY,
 				"diff_id": 1,
-				"name": "简单模式",
-				"short": "简单",
+				"name": I18n.tr_key("diff_easy_name"),
+				"short": I18n.tr_key("diff_easy_short"),
 				"init_coeff": 0.75,
 				"level_offset": 0.0,
 				"tightness_base": 0.52,
@@ -43,7 +32,7 @@ static func get_difficulty_config(diff_key: String) -> Dictionary:
 				"fog": false,
 				"fog_visible_floors": 99,
 				"free_undo": true,
-				"desc": "难度系数 0.75× · 无限重试 · 地图完全透明",
+				"desc": I18n.tr_key("diff_easy_desc"),
 				"color": Color(0.24, 0.80, 0.56),
 				"unlock_req": "",
 			}
@@ -51,8 +40,8 @@ static func get_difficulty_config(diff_key: String) -> Dictionary:
 			return {
 				"key": DIFF_NORMAL,
 				"diff_id": 2,
-				"name": "普通模式",
-				"short": "普通",
+				"name": I18n.tr_key("diff_normal_name"),
+				"short": I18n.tr_key("diff_normal_short"),
 				"init_coeff": 1.00,
 				"level_offset": 2.0,
 				"tightness_base": 0.62,
@@ -63,7 +52,7 @@ static func get_difficulty_config(diff_key: String) -> Dictionary:
 				"fog": false,
 				"fog_visible_floors": 99,
 				"free_undo": false,
-				"desc": "难度系数 1.00× · 每关 3 次重试 · 地图完全透明",
+				"desc": I18n.tr_key("diff_normal_desc"),
 				"color": Color(0.32, 0.64, 0.96),
 				"unlock_req": "",
 			}
@@ -71,8 +60,8 @@ static func get_difficulty_config(diff_key: String) -> Dictionary:
 			return {
 				"key": DIFF_HARD,
 				"diff_id": 3,
-				"name": "困难模式",
-				"short": "困难",
+				"name": I18n.tr_key("diff_hard_name"),
+				"short": I18n.tr_key("diff_hard_short"),
 				"init_coeff": 1.35,
 				"level_offset": 5.0,
 				"tightness_base": 0.72,
@@ -83,7 +72,7 @@ static func get_difficulty_config(diff_key: String) -> Dictionary:
 				"fog": true,
 				"fog_visible_floors": 2,
 				"free_undo": false,
-				"desc": "难度系数 1.35× · 每关 3 次重试 · 迷雾视野（未击败最下2层）",
+				"desc": I18n.tr_key("diff_hard_desc"),
 				"color": Color(0.96, 0.58, 0.22),
 				"unlock_req": "",
 			}
@@ -91,8 +80,8 @@ static func get_difficulty_config(diff_key: String) -> Dictionary:
 			return {
 				"key": DIFF_HELL,
 				"diff_id": 4,
-				"name": "炼狱模式",
-				"short": "炼狱",
+				"name": I18n.tr_key("diff_hell_name"),
+				"short": I18n.tr_key("diff_hell_short"),
 				"init_coeff": 1.75,
 				"level_offset": 9.0,
 				"tightness_base": 0.80,
@@ -103,9 +92,9 @@ static func get_difficulty_config(diff_key: String) -> Dictionary:
 				"fog": true,
 				"fog_visible_floors": 2,
 				"free_undo": false,
-				"desc": "难度系数 1.75× · 每关仅 1 次重试 · 迷雾视野（未击败最下2层）",
+				"desc": I18n.tr_key("diff_hell_desc"),
 				"color": Color(0.94, 0.24, 0.34),
-				"unlock_req": "困难模式首次通过第 5 关及以上解锁",
+				"unlock_req": I18n.tr_key("hell_unlock_req"),
 			}
 	return get_difficulty_config(DIFF_NORMAL)
 
@@ -130,7 +119,6 @@ static func parse_seed(seed_text: String) -> int:
 		if parsed == 0:
 			parsed = 1
 		return parsed % 2147483647
-	# Deterministic FNV-1a style hash for arbitrary text seeds
 	var h: int = 2166136261
 	for i in range(trimmed.length()):
 		h = ((h ^ trimmed.unicode_at(i)) * 16777619) & 0x7FFFFFFF
@@ -166,11 +154,8 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _mix_level_seed(run_seed, level_num, diff_id, attempt)
 
-	# Effective difficulty rating combining level number & per-difficulty initial coefficient
 	var eff: float = float(level_num) * init_coeff + lvl_offset
 
-	# 1. Determine tower count (1..4) and tower heights (4..20 floors!)
-	# Because towers descend as you climb, very tall towers (6-20 floors) work smoothly!
 	var num_towers := 1
 	if eff < 2.1:
 		num_towers = 1
@@ -195,7 +180,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 		total_rooms += h
 		max_h = maxi(max_h, h)
 
-	# Boss sits at the very top of one of the tallest towers
 	var boss_candidates: Array[int] = []
 	for t in range(num_towers):
 		if heights[t] == max_h:
@@ -203,7 +187,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 	var boss_t: int = boss_candidates[rng.randi_range(0, boss_candidates.size() - 1)]
 	var boss_f: int = heights[boss_t] - 1
 
-	# 2. Construct random topological golden path (climbing bottom-to-top, ending at boss)
 	var next_f: Array[int] = []
 	for t in range(num_towers):
 		next_f.append(0)
@@ -234,7 +217,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 		last_t = chosen_t
 	golden_path.append([boss_t, boss_f])
 
-	# 3. Allocate room archetypes along the golden path scaled by effective difficulty
 	var types: Array[String] = []
 	for _i in range(total_rooms):
 		types.append("enemy")
@@ -258,7 +240,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 	if eff >= 4.2:
 		grow_count = clampi(1 + int(total_rooms / 7), 1, 7)
 
-	# For very tall towers, add extra division/subtraction traps so power numbers stay readable & tense!
 	if total_rooms >= 22:
 		trap_div_count = maxi(trap_div_count, int(total_rooms / 10))
 		trap_sub_count = maxi(trap_sub_count, int(total_rooms / 8))
@@ -271,7 +252,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 		var f: int = int(coord[1])
 		return f + 1 < heights[t]
 
-	# Place trap_div spread across the climb
 	for d_i in range(trap_div_count):
 		var cands: Array[int] = []
 		var seg_lo := maxi(1, int(float(total_rooms) * (0.10 + float(d_i) * 0.18)))
@@ -290,7 +270,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 				types[pick + 1] = "buff_add"
 				add_count -= 1
 
-	# Place trap_sub
 	for _s in range(trap_sub_count):
 		var cands: Array[int] = []
 		for idx in range(1, total_rooms - 2):
@@ -300,7 +279,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 			var pick: int = cands[rng.randi_range(0, cands.size() - 1)]
 			types[pick] = "trap_sub"
 
-	# Place buff_mul
 	for _m in range(mul_count):
 		var cands: Array[int] = []
 		var lo := maxi(1, int(float(total_rooms) * 0.22))
@@ -312,7 +290,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 			var pick: int = cands[rng.randi_range(0, cands.size() - 1)]
 			types[pick] = "buff_mul"
 
-	# Place buff_add
 	for _a in range(add_count):
 		var cands: Array[int] = []
 		for idx in range(0, total_rooms - 2):
@@ -322,7 +299,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 			var pick: int = cands[rng.randi_range(0, cands.size() - 1)]
 			types[pick] = "buff_add"
 
-	# Place grow_enemy (step_idx >= 1 so it grows before being fought)
 	for _g in range(grow_count):
 		var cands: Array[int] = []
 		for idx in range(1, total_rooms - 1):
@@ -332,7 +308,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 			var pick: int = cands[rng.randi_range(0, cands.size() - 1)]
 			types[pick] = "grow_enemy"
 
-	# 4. Forward simulate along golden_path with difficulty-tuned tightness & tall-tower pacing
 	var start_power := 5 + rng.randi_range(0, 3) + mini(int(eff), 24)
 	if difficulty == DIFF_EASY and level_num == 1:
 		start_power = 5
@@ -346,7 +321,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 	var boss_max: float = float(cfg["boss_max"])
 	var boss_ratio := clampf(boss_base + float(level_num - 1) * 0.018 * init_coeff, boss_base, boss_max)
 
-	# Prevent exponential explosion in very tall towers (20+ rooms) while keeping puzzles sharp!
 	var tall_pace := total_rooms > 16
 
 	var towers: Array = []
@@ -368,7 +342,6 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 			"sealed": is_sealed,
 		}
 
-		# If power gets large in tall towers, keep enemy gains modest so numbers stay super crisp
 		var damp := 1.0
 		if tall_pace:
 			if sim_p > 500000:
@@ -451,21 +424,11 @@ static func _generate_level_attempt(run_seed: int, level_num: int, difficulty: S
 
 		towers[t][f] = room
 
-	var theme_idx := (level_num - 1) % LEVEL_THEMES.size()
-	var theme: Dictionary = LEVEL_THEMES[theme_idx]
-	var first_coord: Array = golden_path[0]
-	var hint_text := "推荐起手：先攻略「魔塔 %d」第 %d 层，每上新层高塔都会随之沉降。" % [int(first_coord[0]) + 1, int(first_coord[1]) + 1]
-	if num_towers == 1:
-		hint_text = "从最底层开始逐层向上击杀战力严格低于你的敌人！"
-
 	return {
 		"id": level_num,
 		"seed": run_seed,
 		"difficulty": difficulty,
 		"coeff": init_coeff,
-		"title": String(theme["name"]),
-		"subtitle": String(theme["sub"]),
-		"hint": hint_text,
 		"start_power": start_power,
 		"max_power": sim_p,
 		"max_tower_height": max_h,
@@ -488,9 +451,6 @@ static func _generate_safe_fallback(run_seed: int, level_num: int, difficulty: S
 		"seed": run_seed,
 		"difficulty": difficulty,
 		"coeff": float(cfg["init_coeff"]),
-		"title": "试炼高塔",
-		"subtitle": "逐层推进，击败塔顶魔王。",
-		"hint": "从底层依次向上推进，利用圣剑翻倍战力后击杀魔王。",
 		"start_power": sp,
 		"max_power": p2 * 2 + boss_v,
 		"max_tower_height": 4,
@@ -570,47 +530,49 @@ static func _verify_golden_path(lvl: Dictionary, path: Array) -> bool:
 
 
 static func get_room_tooltip(room: Dictionary, current_val: int, hero_power: int, is_locked: bool, is_hidden: bool = false, floor_num: int = 1) -> String:
-	var fl_tag := "[%dF] " % floor_num
 	if is_hidden:
-		return fl_tag + "【迷雾笼罩】请先击败该塔下方的房间以展开视野。"
+		return I18n.tr_fmt("tip_fog_room", [floor_num])
 	if room.get("cleared", false):
-		return fl_tag + "该房间已被清空。"
-	var prefix := fl_tag + ("【已封锁：需先清空正下方房间】 " if is_locked else "")
+		return I18n.tr_fmt("tip_cleared_room", [floor_num])
+	var prefix := "[%dF] " % floor_num
+	if is_locked:
+		prefix += I18n.tr_key("tip_locked_prefix")
 	var rtype: String = room.get("type", "enemy")
 	match rtype:
 		"enemy":
-			var verdict := "可击杀，战力 +%d → %d" % [current_val, hero_power + current_val] if hero_power > current_val else "战力不足（需 > %d），攻击将阵亡！" % current_val
-			return prefix + "魔物（战力 %d）：%s" % [current_val, verdict]
+			var verdict := I18n.tr_fmt("tip_enemy_kill", [current_val, hero_power + current_val]) if hero_power > current_val else I18n.tr_fmt("tip_enemy_die", [current_val])
+			return prefix + I18n.tr_fmt("tip_enemy_fmt", [current_val, verdict])
 		"grow_enemy":
-			var g: int = room.get("grow", 0)
-			var verdict := "可击杀，战力 +%d → %d" % [current_val, hero_power + current_val] if hero_power > current_val else "战力不足（需 > %d），攻击将阵亡！" % current_val
-			return prefix + "成长魔兽（当前 %d，每行动 +%d）：%s" % [current_val, g, verdict]
+			var g: int = int(room.get("grow", 0))
+			var verdict := I18n.tr_fmt("tip_enemy_kill", [current_val, hero_power + current_val]) if hero_power > current_val else I18n.tr_fmt("tip_enemy_die", [current_val])
+			return prefix + I18n.tr_fmt("tip_grow_fmt", [current_val, g, verdict])
 		"boss":
-			var verdict := "可斩杀魔王，直接通关！" if hero_power > current_val else "魔王过强（需战力 > %d），现在挑战必死！" % current_val
-			return prefix + "终极魔王（战力 %d）：%s" % [current_val, verdict]
+			var verdict := I18n.tr_key("tip_boss_kill") if hero_power > current_val else I18n.tr_fmt("tip_boss_die", [current_val])
+			return prefix + I18n.tr_fmt("tip_boss_fmt", [current_val, verdict])
 		"buff_add":
-			return prefix + "战力药水（+%d）：安全拾取，战力提升至 %d。" % [current_val, hero_power + current_val]
+			return prefix + I18n.tr_fmt("tip_buff_add", [current_val, hero_power + current_val])
 		"buff_mul":
-			return prefix + "金色圣剑（×%d）：安全拾取，当前战力翻倍至 %d！" % [current_val, hero_power * current_val]
+			return prefix + I18n.tr_fmt("tip_buff_mul", [current_val, hero_power * current_val])
 		"trap_sub":
 			var after := hero_power - current_val
-			var verdict := "扣除 %d 战力 → 剩余 %d。" % [current_val, after] if after > 0 else "扣除 %d 后战力归零，踏入即死！" % current_val
-			return prefix + "诅咒陷阱（-%d）：%s" % [current_val, verdict]
+			var verdict := I18n.tr_fmt("tip_trap_sub_ok", [current_val, after]) if after > 0 else I18n.tr_fmt("tip_trap_sub_die", [current_val])
+			return prefix + I18n.tr_fmt("tip_trap_sub_fmt", [current_val, verdict])
 		"trap_div":
 			var after := int(hero_power / maxi(1, current_val))
-			var verdict := "战力除以 %d → 剩余 %d。" % [current_val, after] if after > 0 else "腰斩后战力归零，踏入即死！"
-			return prefix + "虚空裂隙（÷%d）：%s" % [current_val, verdict]
+			var verdict := I18n.tr_fmt("tip_trap_div_ok", [current_val, after]) if after > 0 else I18n.tr_fmt("tip_trap_div_die", [current_val])
+			return prefix + I18n.tr_fmt("tip_trap_div_fmt", [current_val, verdict])
 	return ""
 
 
 # ==============================================================================
-# Persistent Save, Auto-Save Checkpoint, Play History & Settings
+# Persistent Save, Legacy Migration, Auto-Save Checkpoint, Play History & Settings
 # ==============================================================================
 
 static func _default_save() -> Dictionary:
 	return {
-		"version": 3,
+		"version": 4,
 		"hell_unlocked": false,
+		"tutorial_seen": false,
 		"best_level": {
 			DIFF_EASY: 0,
 			DIFF_NORMAL: 0,
@@ -618,10 +580,13 @@ static func _default_save() -> Dictionary:
 			DIFF_HELL: 0,
 		},
 		"settings": {
+			"language": I18n.detect_default_lang(),
 			"bgm_enabled": true,
 			"bgm_volume": 0.65,
 			"sfx_enabled": true,
 			"sfx_volume": 0.85,
+			"combat_hints": true,
+			"touch_confirm": OS.has_feature("mobile"),
 			"fullscreen": false,
 		},
 		"active_run": null,
@@ -629,7 +594,44 @@ static func _default_save() -> Dictionary:
 	}
 
 
+static func _try_migrate_legacy_save() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		return
+	# 1. Check same user dir with legacy filename
+	var same_dir_legacy := "user://" + LEGACY_SAVE_FILE
+	if FileAccess.file_exists(same_dir_legacy):
+		var src := FileAccess.open(same_dir_legacy, FileAccess.READ)
+		if src != null:
+			var txt := src.get_as_text()
+			src.close()
+			var dst := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+			if dst != null:
+				dst.store_string(txt)
+				dst.close()
+				return
+	# 2. Check sibling legacy app_userdata dirs on desktop (when project name migrated to PowerTower)
+	if not OS.has_feature("web") and not OS.has_feature("mobile"):
+		var user_dir := OS.get_user_data_dir()
+		var parent_dir := user_dir.get_base_dir()
+		var legacy_candidates: Array[String] = [
+			parent_dir.path_join("战力高塔").path_join(LEGACY_SAVE_FILE),
+			parent_dir.path_join("IdiotGame").path_join(LEGACY_SAVE_FILE),
+		]
+		for old_path in legacy_candidates:
+			if FileAccess.file_exists(old_path):
+				var src2 := FileAccess.open(old_path, FileAccess.READ)
+				if src2 != null:
+					var txt2 := src2.get_as_text()
+					src2.close()
+					var dst2 := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+					if dst2 != null:
+						dst2.store_string(txt2)
+						dst2.close()
+						return
+
+
 static func load_save() -> Dictionary:
+	_try_migrate_legacy_save()
 	var def := _default_save()
 	if not FileAccess.file_exists(SAVE_PATH):
 		return def
@@ -644,6 +646,8 @@ static func load_save() -> Dictionary:
 
 	if not d.has("hell_unlocked"):
 		d["hell_unlocked"] = false
+	if not d.has("tutorial_seen"):
+		d["tutorial_seen"] = false
 	if not d.has("best_level") or typeof(d["best_level"]) != TYPE_DICTIONARY:
 		d["best_level"] = def["best_level"].duplicate(true)
 	else:
@@ -660,7 +664,6 @@ static func load_save() -> Dictionary:
 		d["active_run"] = null
 	if not d.has("history") or typeof(d["history"]) != TYPE_ARRAY:
 		d["history"] = []
-	# Retroactively unlock Hell if player already reached the unlock threshold in Hard mode
 	if not bool(d.get("hell_unlocked", false)) and int(d["best_level"].get(DIFF_HARD, 0)) >= HELL_UNLOCK_LEVEL:
 		d["hell_unlocked"] = true
 	return d
@@ -680,6 +683,16 @@ static func get_settings() -> Dictionary:
 static func save_settings(settings: Dictionary) -> void:
 	var data := load_save()
 	data["settings"] = settings.duplicate(true)
+	write_save(data)
+
+
+static func is_tutorial_seen() -> bool:
+	return bool(load_save().get("tutorial_seen", false))
+
+
+static func mark_tutorial_seen() -> void:
+	var data := load_save()
+	data["tutorial_seen"] = true
 	write_save(data)
 
 
@@ -741,17 +754,33 @@ static func get_history() -> Array:
 	return []
 
 
+static func format_history_result(item: Dictionary) -> String:
+	var rkey := String(item.get("result_key", ""))
+	var rstage := int(item.get("result_stage", item.get("reached_level", 1)))
+	if not rkey.is_empty():
+		return I18n.tr_fmt(rkey, [rstage])
+	# Fallback for older v1.0 saves without result_key
+	var status := String(item.get("status", "ended"))
+	var reached := int(item.get("reached_level", 1))
+	match status:
+		"active":
+			return I18n.tr_fmt("hist_active_level", [reached])
+		"abandoned":
+			return I18n.tr_fmt("hist_abandoned", [reached])
+		_:
+			return I18n.tr_fmt("hist_ended_dead", [reached])
+
+
 static func create_history_entry(run_id: String, difficulty: String, seed_val: int, seed_text: String, start_level: int) -> void:
 	var data := load_save()
 	var hist: Array = data.get("history", [])
 
-	# Mark any previously active run as interrupted/abandoned
 	for item in hist:
 		if typeof(item) == TYPE_DICTIONARY and String(item.get("status", "")) == "active":
 			item["status"] = "abandoned"
 			var r_lvl := int(item.get("reached_level", 1))
-			var c_cnt := int(item.get("cleared_count", 0))
-			item["result"] = "已中断 · 止步第 %d 关（通过 %d 关）" % [r_lvl, c_cnt]
+			item["result_key"] = "hist_abandoned"
+			item["result_stage"] = r_lvl
 
 	var entry := {
 		"run_id": run_id,
@@ -762,10 +791,12 @@ static func create_history_entry(run_id: String, difficulty: String, seed_val: i
 		"start_level": start_level,
 		"reached_level": start_level,
 		"cleared_count": 0,
+		"rooms_cleared": 0,
 		"max_power": 0,
 		"total_steps": 0,
 		"status": "active",
-		"result": "进行中 · 当前第 %d 关" % start_level,
+		"result_key": "hist_active_level",
+		"result_stage": start_level,
 	}
 	hist.insert(0, entry)
 	while hist.size() > MAX_HISTORY_ITEMS:

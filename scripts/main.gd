@@ -11,16 +11,29 @@ var _title_panel: Control
 var _difficulty_panel: Control
 var _history_panel: Control
 var _settings_overlay: ColorRect
+var _rules_overlay: ColorRect
 var _hud_panel: Control
 var _modal_overlay: ColorRect
 
 # Title screen widgets
+var _title_heading: Label
+var _start_btn: Button
 var _continue_btn: Button
 var _continue_info_label: Label
+var _history_btn: Button
+var _title_settings_btn: Button
+var _quit_btn: Button
 var _records_label: Label
+var _version_label: Label
 
 # Difficulty & Seed selection widgets
+var _diff_title_label: Label
+var _diff_back_btn: Button
+var _seed_lbl: Label
 var _seed_input: LineEdit
+var _paste_seed_btn: Button
+var _zero_seed_btn: Button
+var _start_lvl_lbl: Label
 var _start_level_spin: SpinBox
 var _start_level_hint: Label
 var _launch_btn: Button
@@ -29,24 +42,46 @@ var _diff_warning_label: Label
 var _selected_diff: String = LevelData.DIFF_NORMAL
 
 # History widgets
+var _history_title_label: Label
+var _history_back_btn: Button
 var _history_list_vbox: VBoxContainer
 var _history_summary_label: Label
 
 # Settings widgets
+var _settings_title_label: Label
+var _lang_lbl: Label
+var _lang_btn: Button
+var _bgm_lbl: Label
 var _bgm_toggle_btn: Button
 var _bgm_slider: HSlider
 var _bgm_val_label: Label
+var _sfx_lbl: Label
 var _sfx_toggle_btn: Button
 var _sfx_slider: HSlider
 var _sfx_val_label: Label
+var _combat_hints_lbl: Label
+var _combat_hints_btn: Button
+var _touch_confirm_lbl: Label
+var _touch_confirm_btn: Button
+var _disp_row: HBoxContainer
+var _disp_lbl: Label
 var _fullscreen_btn: Button
 var _end_run_btn: Button
 var _end_run_confirm_pending: bool = false
 var _reset_data_btn: Button
 var _reset_confirm_pending: bool = false
+var _close_settings_btn: Button
+var _settings_version_label: Label
 var _settings_state: Dictionary = {}
 
+# Rules overlay widgets
+var _rules_title_label: Label
+var _rules_sec_titles: Array[Label] = []
+var _rules_sec_bodies: Array[Label] = []
+var _rules_got_it_btn: Button
+
 # HUD widgets
+var _hud_menu_btn: Button
 var _hud_level_label: Label
 var _hud_subtitle_label: Label
 var _hud_retry_box: PanelContainer
@@ -54,6 +89,9 @@ var _hud_retry_label: Label
 var _hud_steps_label: Label
 var _hud_undo_btn: Button
 var _hud_retry_btn: Button
+var _hud_hint_btn: Button
+var _hud_rules_btn: Button
+var _hud_settings_btn: Button
 var _hud_hint_box: PanelContainer
 var _hud_hint_label: Label
 var _hud_tooltip_label: Label
@@ -75,6 +113,7 @@ var _current_seed_text: String = "12345678"
 var _start_level_num: int = 1
 var _current_level_num: int = 1
 var _cleared_in_run: int = 0
+var _rooms_cleared_prev: int = 0
 var _peak_power_in_run: int = 0
 var _retries_left: int = 3 # -1 = unlimited
 var _total_steps: int = 0
@@ -84,6 +123,7 @@ var _current_level_dict: Dictionary = {}
 func _ready() -> void:
 	_font = _create_cjk_font()
 	_settings_state = LevelData.get_settings()
+	I18n.set_lang(String(_settings_state.get("language", I18n.detect_default_lang())))
 
 	_sfx = SfxManager.new()
 	_sfx.name = "SfxManager"
@@ -96,6 +136,7 @@ func _ready() -> void:
 	_arena.ui_font = _font
 	_arena.sfx = _sfx
 	add_child(_arena)
+	_arena.apply_gameplay_settings(_settings_state)
 
 	_arena.state_changed.connect(_on_arena_state_changed)
 	_arena.hover_changed.connect(_on_arena_hover_changed)
@@ -119,9 +160,21 @@ func _ready() -> void:
 	_build_history_screen()
 	_build_gameplay_hud()
 	_build_modal_overlay()
+	_build_rules_overlay()
 	_build_settings_overlay()
 
+	_refresh_all_ui_text()
 	_show_title()
+
+
+func _input(event: InputEvent) -> void:
+	# Unlock browser WebAudio autoplay on first user gesture
+	if event is InputEventMouseButton and event.pressed:
+		_sfx.ensure_bgm_playing()
+	elif event is InputEventScreenTouch and event.pressed:
+		_sfx.ensure_bgm_playing()
+	elif event is InputEventKey and event.pressed:
+		_sfx.ensure_bgm_playing()
 
 
 func _create_cjk_font() -> Font:
@@ -193,8 +246,12 @@ func _make_box(bg: Color, border: Color, border_w: int = 2, radius: int = 10, pa
 	return sb
 
 
+func _get_run_rooms_cleared() -> int:
+	return _rooms_cleared_prev + _arena.steps
+
+
 # ==============================================================================
-# 1. Title Screen (开始游戏 / 继续游戏 / 游玩历史 / 设置 / 退出游戏)
+# 1. Title Screen
 # ==============================================================================
 
 func _build_title_screen() -> void:
@@ -216,33 +273,30 @@ func _build_title_screen() -> void:
 	vbox.add_theme_constant_override("separation", 13)
 	card.add_child(vbox)
 
-	var title := Label.new()
-	title.text = "战 力 高 塔"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 48)
-	title.add_theme_color_override("font_color", Color(0.98, 0.96, 1.0))
-	vbox.add_child(title)
+	_title_heading = Label.new()
+	_title_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_heading.add_theme_font_size_override("font_size", 46)
+	_title_heading.add_theme_color_override("font_color", Color(0.98, 0.96, 1.0))
+	vbox.add_child(_title_heading)
 
 	vbox.add_child(HSeparator.new())
 
-	# Option 1: 开始游戏
-	var start_btn := Button.new()
-	start_btn.name = "StartGameBtn"
-	start_btn.text = "开始游戏"
-	start_btn.custom_minimum_size = Vector2(0, 48)
-	start_btn.add_theme_font_size_override("font_size", 19)
-	start_btn.add_theme_stylebox_override("normal", _make_box(Color(0.16, 0.44, 0.82), Color(1.0, 0.86, 0.36), 2, 10))
-	start_btn.add_theme_stylebox_override("hover", _make_box(Color(0.22, 0.54, 0.94), Color(1.0, 0.94, 0.55), 2, 10))
-	start_btn.pressed.connect(func() -> void:
+	# Option 1: Start Game
+	_start_btn = Button.new()
+	_start_btn.name = "StartGameBtn"
+	_start_btn.custom_minimum_size = Vector2(0, 48)
+	_start_btn.add_theme_font_size_override("font_size", 19)
+	_start_btn.add_theme_stylebox_override("normal", _make_box(Color(0.16, 0.44, 0.82), Color(1.0, 0.86, 0.36), 2, 10))
+	_start_btn.add_theme_stylebox_override("hover", _make_box(Color(0.22, 0.54, 0.94), Color(1.0, 0.94, 0.55), 2, 10))
+	_start_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_show_difficulty_screen()
 	)
-	vbox.add_child(start_btn)
+	vbox.add_child(_start_btn)
 
-	# Option 2: 继续游戏 (auto-saved checkpoint)
+	# Option 2: Continue (auto-saved checkpoint)
 	_continue_btn = Button.new()
 	_continue_btn.name = "ContinueGameBtn"
-	_continue_btn.text = "继续游戏"
 	_continue_btn.custom_minimum_size = Vector2(0, 46)
 	_continue_btn.add_theme_font_size_override("font_size", 18)
 	_continue_btn.add_theme_stylebox_override("normal", _make_box(Color(0.14, 0.42, 0.34, 0.96), Color(0.45, 0.92, 0.68, 0.9), 2, 10))
@@ -256,56 +310,70 @@ func _build_title_screen() -> void:
 	_continue_info_label = Label.new()
 	_continue_info_label.name = "ContinueInfoLabel"
 	_continue_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_continue_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_continue_info_label.add_theme_font_size_override("font_size", 12)
 	_continue_info_label.add_theme_color_override("font_color", Color(0.62, 0.86, 0.78))
 	vbox.add_child(_continue_info_label)
 
-	# Option 3: 游玩历史 (directly below 继续游戏)
-	var history_btn := Button.new()
-	history_btn.name = "HistoryBtn"
-	history_btn.text = "游玩历史"
-	history_btn.custom_minimum_size = Vector2(0, 44)
-	history_btn.add_theme_font_size_override("font_size", 17)
-	history_btn.add_theme_stylebox_override("normal", _make_box(Color(0.20, 0.22, 0.38, 0.96), Color(0.66, 0.62, 0.92, 0.88), 2, 10))
-	history_btn.add_theme_stylebox_override("hover", _make_box(Color(0.27, 0.30, 0.50, 0.98), Color(0.88, 0.84, 1.0, 0.98), 2, 10))
-	history_btn.pressed.connect(func() -> void:
+	# Option 3: Play History
+	_history_btn = Button.new()
+	_history_btn.name = "HistoryBtn"
+	_history_btn.custom_minimum_size = Vector2(0, 44)
+	_history_btn.add_theme_font_size_override("font_size", 17)
+	_history_btn.add_theme_stylebox_override("normal", _make_box(Color(0.20, 0.22, 0.38, 0.96), Color(0.66, 0.62, 0.92, 0.88), 2, 10))
+	_history_btn.add_theme_stylebox_override("hover", _make_box(Color(0.27, 0.30, 0.50, 0.98), Color(0.88, 0.84, 1.0, 0.98), 2, 10))
+	_history_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_show_history_screen()
 	)
-	vbox.add_child(history_btn)
+	vbox.add_child(_history_btn)
 
-	# Option 4: 设置
-	var settings_btn := Button.new()
-	settings_btn.name = "SettingsBtn"
-	settings_btn.text = "设置"
-	settings_btn.custom_minimum_size = Vector2(0, 44)
-	settings_btn.add_theme_font_size_override("font_size", 17)
-	settings_btn.pressed.connect(func() -> void:
+	# Option 4: Settings
+	_title_settings_btn = Button.new()
+	_title_settings_btn.name = "SettingsBtn"
+	_title_settings_btn.custom_minimum_size = Vector2(0, 44)
+	_title_settings_btn.add_theme_font_size_override("font_size", 17)
+	_title_settings_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_open_settings()
 	)
-	vbox.add_child(settings_btn)
+	vbox.add_child(_title_settings_btn)
 
-	# Option 5: 退出游戏
-	var quit_btn := Button.new()
-	quit_btn.name = "QuitGameBtn"
-	quit_btn.text = "退出游戏"
-	quit_btn.custom_minimum_size = Vector2(0, 44)
-	quit_btn.add_theme_font_size_override("font_size", 17)
-	quit_btn.add_theme_stylebox_override("normal", _make_box(Color(0.28, 0.14, 0.18, 0.95), Color(0.75, 0.36, 0.42, 0.85), 2, 10))
-	quit_btn.add_theme_stylebox_override("hover", _make_box(Color(0.42, 0.18, 0.22, 0.98), Color(1.0, 0.52, 0.52, 0.95), 2, 10))
-	quit_btn.pressed.connect(func() -> void:
+	# Option 5: Quit (hidden on Web/HTML5)
+	_quit_btn = Button.new()
+	_quit_btn.name = "QuitGameBtn"
+	_quit_btn.custom_minimum_size = Vector2(0, 44)
+	_quit_btn.add_theme_font_size_override("font_size", 17)
+	_quit_btn.add_theme_stylebox_override("normal", _make_box(Color(0.28, 0.14, 0.18, 0.95), Color(0.75, 0.36, 0.42, 0.85), 2, 10))
+	_quit_btn.add_theme_stylebox_override("hover", _make_box(Color(0.42, 0.18, 0.22, 0.98), Color(1.0, 0.52, 0.52, 0.95), 2, 10))
+	_quit_btn.visible = not OS.has_feature("web")
+	_quit_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		get_tree().quit()
 	)
-	vbox.add_child(quit_btn)
+	vbox.add_child(_quit_btn)
 
 	_records_label = Label.new()
 	_records_label.name = "RecordsLabel"
 	_records_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_records_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_records_label.add_theme_font_size_override("font_size", 12)
 	_records_label.add_theme_color_override("font_color", Color(0.76, 0.78, 0.88))
 	vbox.add_child(_records_label)
+
+	# Subtle bottom-right version label
+	_version_label = Label.new()
+	_version_label.name = "VersionLabel"
+	_version_label.text = "PowerTower %s" % LevelData.APP_VERSION
+	_version_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_version_label.offset_left = -220
+	_version_label.offset_right = -16
+	_version_label.offset_top = -34
+	_version_label.offset_bottom = -10
+	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_version_label.add_theme_font_size_override("font_size", 13)
+	_version_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.88, 0.75))
+	_title_panel.add_child(_version_label)
 
 
 func _refresh_title_screen() -> void:
@@ -318,21 +386,21 @@ func _refresh_title_screen() -> void:
 		var lvl_n := int(run.get("level_num", 1))
 		var seed_t := String(run.get("seed_text", str(run.get("seed", ""))))
 		var retries := int(run.get("retries_left", -1))
-		var retry_txt := "无限重试" if retries < 0 else "剩 %d 次重试" % retries
-		_continue_info_label.text = "自动断点存档：%s · 第 %d 关 · %s · 种子 %s" % [String(cfg["name"]), lvl_n, retry_txt, seed_t]
+		var retry_txt := I18n.tr_key("retry_inf_short") if retries < 0 else I18n.tr_fmt("retry_left_short", [retries])
+		_continue_info_label.text = I18n.tr_fmt("save_summary", [String(cfg["name"]), lvl_n, retry_txt, seed_t])
 		_continue_info_label.add_theme_color_override("font_color", Color(0.56, 0.92, 0.76))
 	else:
-		_continue_info_label.text = "暂无断点存档，请点击「开始游戏」开启新冒险"
+		_continue_info_label.text = I18n.tr_key("no_save_hint")
 		_continue_info_label.add_theme_color_override("font_color", Color(0.55, 0.58, 0.68))
 
 	var best: Dictionary = save.get("best_level", {})
-	var hell_txt := "%d关" % int(best.get(LevelData.DIFF_HELL, 0)) if bool(save.get("hell_unlocked", false)) else "未解锁"
-	_records_label.text = "最高通关纪录  |  简单:%d关  普通:%d关  困难:%d关  炼狱:%s" % [
+	var hell_txt := I18n.tr_fmt("stage_num_short", [int(best.get(LevelData.DIFF_HELL, 0))]) if bool(save.get("hell_unlocked", false)) else I18n.tr_key("locked_short")
+	_records_label.text = I18n.tr_fmt("records_summary", [
 		int(best.get(LevelData.DIFF_EASY, 0)),
 		int(best.get(LevelData.DIFF_NORMAL, 0)),
 		int(best.get(LevelData.DIFF_HARD, 0)),
 		hell_txt,
-	]
+	])
 
 
 # ==============================================================================
@@ -351,7 +419,7 @@ func _build_difficulty_screen() -> void:
 	_difficulty_panel.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(840, 0)
+	card.custom_minimum_size = Vector2(860, 0)
 	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.10, 0.18, 0.95), Color(0.85, 0.72, 0.34, 0.9), 3, 16, 28, 22))
 	center.add_child(card)
 
@@ -362,22 +430,20 @@ func _build_difficulty_screen() -> void:
 	var header := HBoxContainer.new()
 	vbox.add_child(header)
 
-	var title := Label.new()
-	title.text = "选择难度与地图种子"
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.64))
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	_diff_title_label = Label.new()
+	_diff_title_label.add_theme_font_size_override("font_size", 26)
+	_diff_title_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.64))
+	_diff_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_diff_title_label)
 
-	var back_btn := Button.new()
-	back_btn.name = "DiffBackBtn"
-	back_btn.text = "返回主菜单"
-	back_btn.custom_minimum_size = Vector2(110, 38)
-	back_btn.pressed.connect(func() -> void:
+	_diff_back_btn = Button.new()
+	_diff_back_btn.name = "DiffBackBtn"
+	_diff_back_btn.custom_minimum_size = Vector2(116, 38)
+	_diff_back_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_show_title()
 	)
-	header.add_child(back_btn)
+	header.add_child(_diff_back_btn)
 
 	# Seed & Start Floor Box
 	var seed_box := PanelContainer.new()
@@ -392,16 +458,14 @@ func _build_difficulty_screen() -> void:
 	seed_row.add_theme_constant_override("separation", 10)
 	seed_vbox.add_child(seed_row)
 
-	var seed_lbl := Label.new()
-	seed_lbl.text = "地图种子："
-	seed_lbl.add_theme_font_size_override("font_size", 15)
-	seed_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 1.0))
-	seed_row.add_child(seed_lbl)
+	_seed_lbl = Label.new()
+	_seed_lbl.add_theme_font_size_override("font_size", 15)
+	_seed_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 1.0))
+	seed_row.add_child(_seed_lbl)
 
 	_seed_input = LineEdit.new()
 	_seed_input.name = "SeedInput"
 	_seed_input.text = "0"
-	_seed_input.placeholder_text = "0 = 随机种子；输入非 0 种子可指定起始关卡复盘"
 	_seed_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_seed_input.custom_minimum_size = Vector2(0, 36)
 	_seed_input.text_changed.connect(func(_new_t: String) -> void:
@@ -409,41 +473,42 @@ func _build_difficulty_screen() -> void:
 	)
 	seed_row.add_child(_seed_input)
 
-	var paste_btn := Button.new()
-	paste_btn.name = "PasteSeedBtn"
-	paste_btn.text = "粘贴种子"
-	paste_btn.custom_minimum_size = Vector2(92, 36)
-	paste_btn.pressed.connect(func() -> void:
+	_paste_seed_btn = Button.new()
+	_paste_seed_btn.name = "PasteSeedBtn"
+	_paste_seed_btn.custom_minimum_size = Vector2(96, 36)
+	_paste_seed_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		var clip := DisplayServer.clipboard_get().strip_edges()
 		if not clip.is_empty():
 			_seed_input.text = clip
 			_sync_seed_and_start_level_ui()
+		elif OS.has_feature("web"):
+			_start_level_hint.text = I18n.tr_key("paste_web_hint")
+			_start_level_hint.add_theme_color_override("font_color", Color(1.0, 0.80, 0.36))
+			_seed_input.grab_focus()
 	)
-	seed_row.add_child(paste_btn)
+	seed_row.add_child(_paste_seed_btn)
 
-	var zero_btn := Button.new()
-	zero_btn.name = "ZeroSeedBtn"
-	zero_btn.text = "设为随机(0)"
-	zero_btn.custom_minimum_size = Vector2(106, 36)
-	zero_btn.pressed.connect(func() -> void:
+	_zero_seed_btn = Button.new()
+	_zero_seed_btn.name = "ZeroSeedBtn"
+	_zero_seed_btn.custom_minimum_size = Vector2(114, 36)
+	_zero_seed_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_seed_input.text = "0"
 		_start_level_spin.value = 1
 		_sync_seed_and_start_level_ui()
 	)
-	seed_row.add_child(zero_btn)
+	seed_row.add_child(_zero_seed_btn)
 
-	# Start Level Row (enabled when custom non-0 seed is entered!)
+	# Start Level Row
 	var start_lvl_row := HBoxContainer.new()
 	start_lvl_row.add_theme_constant_override("separation", 10)
 	seed_vbox.add_child(start_lvl_row)
 
-	var lvl_lbl := Label.new()
-	lvl_lbl.text = "起始关卡："
-	lvl_lbl.add_theme_font_size_override("font_size", 15)
-	lvl_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 1.0))
-	start_lvl_row.add_child(lvl_lbl)
+	_start_lvl_lbl = Label.new()
+	_start_lvl_lbl.add_theme_font_size_override("font_size", 15)
+	_start_lvl_lbl.add_theme_color_override("font_color", Color(0.88, 0.92, 1.0))
+	start_lvl_row.add_child(_start_lvl_lbl)
 
 	_start_level_spin = SpinBox.new()
 	_start_level_spin.name = "StartLevelSpin"
@@ -451,8 +516,6 @@ func _build_difficulty_screen() -> void:
 	_start_level_spin.max_value = 999
 	_start_level_spin.step = 1
 	_start_level_spin.value = 1
-	_start_level_spin.prefix = "第 "
-	_start_level_spin.suffix = " 关"
 	_start_level_spin.custom_minimum_size = Vector2(142, 34)
 	_start_level_spin.value_changed.connect(func(_v: float) -> void:
 		_update_launch_button_text()
@@ -461,6 +524,7 @@ func _build_difficulty_screen() -> void:
 
 	_start_level_hint = Label.new()
 	_start_level_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_start_level_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_start_level_hint.add_theme_font_size_override("font_size", 13)
 	start_lvl_row.add_child(_start_level_hint)
 
@@ -477,9 +541,10 @@ func _build_difficulty_screen() -> void:
 		var btn := Button.new()
 		btn.name = "DiffBtn_%s" % dk
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(370, 108)
+		btn.custom_minimum_size = Vector2(385, 112)
 		btn.add_theme_font_size_override("font_size", 14)
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.pressed.connect(func() -> void:
 			_sfx.play("click")
 			_selected_diff = dk
@@ -490,15 +555,15 @@ func _build_difficulty_screen() -> void:
 
 	_diff_warning_label = Label.new()
 	_diff_warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_diff_warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_diff_warning_label.add_theme_font_size_override("font_size", 13)
 	_diff_warning_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.36))
 	vbox.add_child(_diff_warning_label)
 
 	_launch_btn = Button.new()
 	_launch_btn.name = "LaunchRunBtn"
-	_launch_btn.text = "踏入无尽高塔（第 1 关）"
 	_launch_btn.custom_minimum_size = Vector2(0, 48)
-	_launch_btn.add_theme_font_size_override("font_size", 20)
+	_launch_btn.add_theme_font_size_override("font_size", 19)
 	_launch_btn.add_theme_stylebox_override("normal", _make_box(Color(0.16, 0.48, 0.84), Color(1.0, 0.86, 0.36), 2, 10))
 	_launch_btn.add_theme_stylebox_override("hover", _make_box(Color(0.22, 0.58, 0.96), Color(1.0, 0.95, 0.58), 2, 10))
 	_launch_btn.pressed.connect(func() -> void:
@@ -521,11 +586,11 @@ func _sync_seed_and_start_level_ui() -> void:
 	if is_rand:
 		_start_level_spin.value = 1
 		_start_level_spin.editable = false
-		_start_level_hint.text = "种子为 0（随机）：开局将自动生成新种子并从第 1 关开始。"
+		_start_level_hint.text = I18n.tr_key("seed_random_hint")
 		_start_level_hint.add_theme_color_override("font_color", Color(0.62, 0.68, 0.80))
 	else:
 		_start_level_spin.editable = true
-		_start_level_hint.text = "已启用自定义种子复盘：可自由选择从第几关开始挑战！"
+		_start_level_hint.text = I18n.tr_key("seed_custom_hint")
 		_start_level_hint.add_theme_color_override("font_color", Color(0.48, 0.94, 0.72))
 	_update_launch_button_text()
 
@@ -535,9 +600,9 @@ func _update_launch_button_text() -> void:
 		return
 	var lvl := 1 if LevelData.is_random_seed_input(_seed_input.text) else clampi(int(_start_level_spin.value), 1, 999)
 	if LevelData.is_random_seed_input(_seed_input.text):
-		_launch_btn.text = "踏入无尽高塔（随机种子 · 第 1 关）"
+		_launch_btn.text = I18n.tr_key("launch_random")
 	else:
-		_launch_btn.text = "踏入无尽高塔（种子 %s · 从第 %d 关开始）" % [_seed_input.text.strip_edges(), lvl]
+		_launch_btn.text = I18n.tr_fmt("launch_custom", [_seed_input.text.strip_edges(), lvl])
 
 
 func _refresh_difficulty_cards() -> void:
@@ -559,11 +624,11 @@ func _refresh_difficulty_cards() -> void:
 
 		btn.disabled = is_locked
 		if is_locked:
-			btn.text = "  🔒 %s（未解锁）\n  %s\n  %s" % [String(cfg["name"]), String(cfg["desc"]), String(cfg["unlock_req"])]
+			btn.text = I18n.tr_fmt("diff_locked_card", [String(cfg["name"]), String(cfg["desc"]), String(cfg["unlock_req"])])
 			btn.add_theme_stylebox_override("disabled", _make_box(Color(0.11, 0.11, 0.16, 0.82), Color(0.32, 0.30, 0.38, 0.65), 2, 12, 16, 10))
 		else:
 			var mark := "▶ " if is_sel else "   "
-			var rec := "最高通关：第 %d 关" % best_n if best_n > 0 else "尚未通关"
+			var rec := I18n.tr_fmt("best_level_fmt", [best_n]) if best_n > 0 else I18n.tr_key("not_cleared_yet")
 			btn.text = "%s%s  [%s]\n   %s" % [mark, String(cfg["name"]), rec, String(cfg["desc"])]
 			if is_sel:
 				btn.add_theme_stylebox_override("normal", _make_box(Color(col.r * 0.28, col.g * 0.28, col.b * 0.28, 0.96), Color(1.0, 0.88, 0.38, 1.0), 3, 12, 16, 10))
@@ -573,13 +638,13 @@ func _refresh_difficulty_cards() -> void:
 				btn.add_theme_stylebox_override("hover", _make_box(Color(0.18, 0.21, 0.34, 0.96), Color(col.r, col.g, col.b, 0.95), 2, 12, 16, 10))
 
 	if LevelData.has_active_run():
-		_diff_warning_label.text = "提示：开启新冒险将覆盖当前断点存档，但旧记录仍保留在「游玩历史」中。"
+		_diff_warning_label.text = I18n.tr_key("diff_warning_has_save")
 	else:
-		_diff_warning_label.text = "不同难度拥有不同初始难度系数，爬塔时每上一层塔身将自动下降一层。"
+		_diff_warning_label.text = I18n.tr_key("diff_warning_no_save")
 
 
 # ==============================================================================
-# 3. Play History Screen (游玩历史 + 复制种子 + 一键复盘)
+# 3. Play History Screen (with ★BEST per difficulty & rooms cleared stats)
 # ==============================================================================
 
 func _build_history_screen() -> void:
@@ -594,7 +659,7 @@ func _build_history_screen() -> void:
 	_history_panel.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(920, 560)
+	card.custom_minimum_size = Vector2(940, 560)
 	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.10, 0.18, 0.96), Color(0.68, 0.64, 0.94, 0.92), 3, 16, 26, 22))
 	center.add_child(card)
 
@@ -606,27 +671,25 @@ func _build_history_screen() -> void:
 	header.add_theme_constant_override("separation", 12)
 	vbox.add_child(header)
 
-	var title := Label.new()
-	title.text = "游 玩 历 史"
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.64))
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	_history_title_label = Label.new()
+	_history_title_label.add_theme_font_size_override("font_size", 26)
+	_history_title_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.64))
+	_history_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_history_title_label)
 
 	_history_summary_label = Label.new()
 	_history_summary_label.add_theme_font_size_override("font_size", 14)
 	_history_summary_label.add_theme_color_override("font_color", Color(0.76, 0.80, 0.92))
 	header.add_child(_history_summary_label)
 
-	var back_btn := Button.new()
-	back_btn.name = "HistoryBackBtn"
-	back_btn.text = "返回主菜单"
-	back_btn.custom_minimum_size = Vector2(110, 38)
-	back_btn.pressed.connect(func() -> void:
+	_history_back_btn = Button.new()
+	_history_back_btn.name = "HistoryBackBtn"
+	_history_back_btn.custom_minimum_size = Vector2(116, 38)
+	_history_back_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_show_title()
 	)
-	header.add_child(back_btn)
+	header.add_child(_history_back_btn)
 
 	vbox.add_child(HSeparator.new())
 
@@ -646,16 +709,32 @@ func _refresh_history_screen() -> void:
 		c.queue_free()
 
 	var hist := LevelData.get_history()
-	_history_summary_label.text = "共 %d 条游玩记录（最多保存 %d 条）" % [hist.size(), LevelData.MAX_HISTORY_ITEMS]
+	_history_summary_label.text = I18n.tr_fmt("history_summary", [hist.size(), LevelData.MAX_HISTORY_ITEMS])
 
 	if hist.is_empty():
 		var empty_lbl := Label.new()
-		empty_lbl.text = "\n\n暂无游玩历史记录，点击「开始游戏」完成你的第一次爬塔吧！"
+		empty_lbl.text = I18n.tr_key("history_empty")
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		empty_lbl.add_theme_font_size_override("font_size", 16)
 		empty_lbl.add_theme_color_override("font_color", Color(0.58, 0.62, 0.72))
 		_history_list_vbox.add_child(empty_lbl)
 		return
+
+	# Find the best run_id per difficulty (must have cleared at least 1 stage)
+	var best_run_by_diff: Dictionary = {} # diff_key -> {"run_id": String, "score": int}
+	for item_v in hist:
+		if typeof(item_v) != TYPE_DICTIONARY:
+			continue
+		var item: Dictionary = item_v
+		var cleared_c := int(item.get("cleared_count", 0))
+		if cleared_c <= 0:
+			continue
+		var dk := String(item.get("difficulty", LevelData.DIFF_NORMAL))
+		var reached_l := int(item.get("reached_level", 1))
+		var rooms_c := int(item.get("rooms_cleared", 0))
+		var score: int = cleared_c * 1000000 + reached_l * 1000 + rooms_c
+		if not best_run_by_diff.has(dk) or score > int(best_run_by_diff[dk]["score"]):
+			best_run_by_diff[dk] = {"run_id": String(item.get("run_id", "")), "score": score}
 
 	var hell_unlocked := LevelData.is_hell_unlocked()
 
@@ -663,6 +742,7 @@ func _refresh_history_screen() -> void:
 		if typeof(item_v) != TYPE_DICTIONARY:
 			continue
 		var item: Dictionary = item_v
+		var rid := String(item.get("run_id", ""))
 		var diff_k := String(item.get("difficulty", LevelData.DIFF_NORMAL))
 		var cfg := LevelData.get_difficulty_config(diff_k)
 		var col: Color = cfg["color"]
@@ -670,14 +750,17 @@ func _refresh_history_screen() -> void:
 		var start_l := int(item.get("start_level", 1))
 		var reached_l := int(item.get("reached_level", start_l))
 		var cleared_c := int(item.get("cleared_count", 0))
+		var rooms_c := int(item.get("rooms_cleared", 0))
 		var max_p := int(item.get("max_power", 0))
 		var ts := String(item.get("timestamp", ""))
-		var res_str := String(item.get("result", "止步第 %d 关" % reached_l))
+		var res_str := LevelData.format_history_result(item)
 		var status := String(item.get("status", "ended"))
+		var is_best: bool = best_run_by_diff.has(diff_k) and String(best_run_by_diff[diff_k]["run_id"]) == rid and not rid.is_empty()
 
 		var row_card := PanelContainer.new()
-		var border_col := Color(0.45, 0.90, 0.68, 0.85) if status == "active" else Color(col.r, col.g, col.b, 0.55)
-		row_card.add_theme_stylebox_override("panel", _make_box(Color(0.13, 0.14, 0.23, 0.94), border_col, 2, 10, 14, 10))
+		var border_col := Color(1.0, 0.84, 0.28, 0.96) if is_best else (Color(0.45, 0.90, 0.68, 0.85) if status == "active" else Color(col.r, col.g, col.b, 0.55))
+		var bg_col := Color(0.16, 0.15, 0.22, 0.96) if is_best else Color(0.13, 0.14, 0.23, 0.94)
+		row_card.add_theme_stylebox_override("panel", _make_box(bg_col, border_col, 2, 10, 14, 10))
 		_history_list_vbox.add_child(row_card)
 
 		var hbox := HBoxContainer.new()
@@ -686,7 +769,7 @@ func _refresh_history_screen() -> void:
 
 		# Difficulty Pill
 		var diff_badge := PanelContainer.new()
-		diff_badge.custom_minimum_size = Vector2(72, 0)
+		diff_badge.custom_minimum_size = Vector2(78, 0)
 		diff_badge.add_theme_stylebox_override("panel", _make_box(Color(col.r * 0.30, col.g * 0.30, col.b * 0.30, 0.95), col, 2, 8, 8, 4))
 		hbox.add_child(diff_badge)
 
@@ -694,7 +777,7 @@ func _refresh_history_screen() -> void:
 		diff_lbl.text = String(cfg["short"])
 		diff_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		diff_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		diff_lbl.add_theme_font_size_override("font_size", 15)
+		diff_lbl.add_theme_font_size_override("font_size", 14)
 		diff_lbl.add_theme_color_override("font_color", col.lightened(0.35))
 		diff_badge.add_child(diff_lbl)
 
@@ -704,42 +787,45 @@ func _refresh_history_screen() -> void:
 		info_v.add_theme_constant_override("separation", 3)
 		hbox.add_child(info_v)
 
-		var start_tag := "  [复盘·自第%d关]" % start_l if start_l > 1 else ""
+		var start_tag := I18n.tr_fmt("replay_tag", [start_l]) if start_l > 1 else ""
+		var best_tag := I18n.tr_key("best_badge") if is_best else ""
 		var line1 := Label.new()
-		line1.text = "种子：%s%s   |   %s" % [seed_t, start_tag, ts]
+		line1.text = "%s%s%s   |   %s" % [I18n.tr_fmt("seed_prefix", [seed_t]), start_tag, best_tag, ts]
 		line1.add_theme_font_size_override("font_size", 15)
-		line1.add_theme_color_override("font_color", Color(0.96, 0.94, 0.80))
+		line1.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56) if is_best else Color(0.96, 0.94, 0.80))
 		info_v.add_child(line1)
 
-		var power_part := "  ·  最高战力 %d" % max_p if max_p > 0 else ""
+		var power_part := I18n.tr_fmt("peak_power_fmt", [max_p]) if max_p > 0 else ""
+		var rooms_part := I18n.tr_fmt("floors_climbed_fmt", [rooms_c]) if rooms_c > 0 else ""
+		var cleared_part := I18n.tr_fmt("cleared_total_fmt", [cleared_c])
 		var line2 := Label.new()
-		line2.text = "%s%s（累计通过 %d 关）" % [res_str, power_part, cleared_c]
+		line2.text = "%s%s%s%s" % [res_str, power_part, rooms_part, cleared_part]
 		line2.add_theme_font_size_override("font_size", 13)
 		line2.add_theme_color_override("font_color", Color(0.76, 0.82, 0.92))
 		info_v.add_child(line2)
 
 		# Copy Seed Button
 		var copy_btn := Button.new()
-		copy_btn.text = "复制种子"
-		copy_btn.custom_minimum_size = Vector2(96, 38)
-		copy_btn.add_theme_font_size_override("font_size", 14)
+		copy_btn.text = I18n.tr_key("btn_copy_seed")
+		copy_btn.custom_minimum_size = Vector2(104, 38)
+		copy_btn.add_theme_font_size_override("font_size", 13)
 		var captured_seed := seed_t
 		copy_btn.pressed.connect(func() -> void:
 			_sfx.play("click")
 			DisplayServer.clipboard_set(captured_seed)
-			copy_btn.text = "✓ 已复制"
+			copy_btn.text = I18n.tr_key("btn_copied")
 			get_tree().create_timer(1.4).timeout.connect(func() -> void:
 				if is_instance_valid(copy_btn):
-					copy_btn.text = "复制种子"
+					copy_btn.text = I18n.tr_key("btn_copy_seed")
 			)
 		)
 		hbox.add_child(copy_btn)
 
 		# Quick Replay/Review Button
 		var replay_btn := Button.new()
-		replay_btn.text = "复盘第%d关" % reached_l
-		replay_btn.custom_minimum_size = Vector2(106, 38)
-		replay_btn.add_theme_font_size_override("font_size", 14)
+		replay_btn.text = I18n.tr_fmt("btn_replay_level", [reached_l])
+		replay_btn.custom_minimum_size = Vector2(114, 38)
+		replay_btn.add_theme_font_size_override("font_size", 13)
 		var can_replay := (diff_k != LevelData.DIFF_HELL) or hell_unlocked
 		replay_btn.disabled = not can_replay
 		replay_btn.add_theme_stylebox_override("normal", _make_box(Color(0.14, 0.36, 0.62, 0.95), Color(0.55, 0.82, 1.0, 0.9), 2, 8))
@@ -753,7 +839,7 @@ func _refresh_history_screen() -> void:
 
 
 # ==============================================================================
-# 4. Settings Overlay
+# 4. Settings Overlay (Language / Audio / Combat Hints / Tap Confirm / Display)
 # ==============================================================================
 
 func _build_settings_overlay() -> void:
@@ -769,36 +855,57 @@ func _build_settings_overlay() -> void:
 	_settings_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(520, 0)
-	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.10, 0.18, 0.97), Color(0.74, 0.80, 0.96, 0.9), 3, 16, 30, 26))
+	card.custom_minimum_size = Vector2(560, 0)
+	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.10, 0.18, 0.97), Color(0.74, 0.80, 0.96, 0.9), 3, 16, 30, 24))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
+	vbox.add_theme_constant_override("separation", 13)
 	card.add_child(vbox)
 
-	var title := Label.new()
-	title.text = "游 戏 设 置"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
-	title.add_theme_color_override("font_color", Color(1.0, 0.92, 0.64))
-	vbox.add_child(title)
+	_settings_title_label = Label.new()
+	_settings_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_settings_title_label.add_theme_font_size_override("font_size", 26)
+	_settings_title_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.64))
+	vbox.add_child(_settings_title_label)
 
 	vbox.add_child(HSeparator.new())
+
+	# Language row
+	var lang_row := HBoxContainer.new()
+	lang_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(lang_row)
+
+	_lang_lbl = Label.new()
+	_lang_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lang_row.add_child(_lang_lbl)
+
+	_lang_btn = Button.new()
+	_lang_btn.name = "LangToggleBtn"
+	_lang_btn.custom_minimum_size = Vector2(156, 36)
+	_lang_btn.add_theme_stylebox_override("normal", _make_box(Color(0.18, 0.28, 0.48, 0.96), Color(0.66, 0.84, 1.0, 0.9), 2, 8))
+	_lang_btn.pressed.connect(func() -> void:
+		_sfx.play("click")
+		var new_lang := I18n.cycle_lang()
+		_settings_state["language"] = new_lang
+		_apply_and_save_settings()
+		_refresh_all_ui_text()
+		_arena.refresh_locale_texts()
+	)
+	lang_row.add_child(_lang_btn)
 
 	# BGM row
 	var bgm_row := HBoxContainer.new()
 	bgm_row.add_theme_constant_override("separation", 12)
 	vbox.add_child(bgm_row)
 
-	var bgm_lbl := Label.new()
-	bgm_lbl.text = "背景音乐"
-	bgm_lbl.custom_minimum_size = Vector2(82, 0)
-	bgm_row.add_child(bgm_lbl)
+	_bgm_lbl = Label.new()
+	_bgm_lbl.custom_minimum_size = Vector2(108, 0)
+	bgm_row.add_child(_bgm_lbl)
 
 	_bgm_toggle_btn = Button.new()
 	_bgm_toggle_btn.name = "BgmToggleBtn"
-	_bgm_toggle_btn.custom_minimum_size = Vector2(68, 34)
+	_bgm_toggle_btn.custom_minimum_size = Vector2(72, 34)
 	_bgm_toggle_btn.pressed.connect(func() -> void:
 		_settings_state["bgm_enabled"] = not bool(_settings_state.get("bgm_enabled", true))
 		_apply_and_save_settings()
@@ -828,14 +935,13 @@ func _build_settings_overlay() -> void:
 	sfx_row.add_theme_constant_override("separation", 12)
 	vbox.add_child(sfx_row)
 
-	var sfx_lbl := Label.new()
-	sfx_lbl.text = "游戏音效"
-	sfx_lbl.custom_minimum_size = Vector2(82, 0)
-	sfx_row.add_child(sfx_lbl)
+	_sfx_lbl = Label.new()
+	_sfx_lbl.custom_minimum_size = Vector2(108, 0)
+	sfx_row.add_child(_sfx_lbl)
 
 	_sfx_toggle_btn = Button.new()
 	_sfx_toggle_btn.name = "SfxToggleBtn"
-	_sfx_toggle_btn.custom_minimum_size = Vector2(68, 34)
+	_sfx_toggle_btn.custom_minimum_size = Vector2(72, 34)
 	_sfx_toggle_btn.pressed.connect(func() -> void:
 		_settings_state["sfx_enabled"] = not bool(_settings_state.get("sfx_enabled", true))
 		_apply_and_save_settings()
@@ -860,32 +966,69 @@ func _build_settings_overlay() -> void:
 	_sfx_val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sfx_row.add_child(_sfx_val_label)
 
-	# Fullscreen row
-	var disp_row := HBoxContainer.new()
-	disp_row.add_theme_constant_override("separation", 12)
-	vbox.add_child(disp_row)
+	# Combat Hints row
+	var hints_row := HBoxContainer.new()
+	hints_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(hints_row)
 
-	var disp_lbl := Label.new()
-	disp_lbl.text = "显示模式"
-	disp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	disp_row.add_child(disp_lbl)
+	_combat_hints_lbl = Label.new()
+	_combat_hints_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hints_row.add_child(_combat_hints_lbl)
+
+	_combat_hints_btn = Button.new()
+	_combat_hints_btn.name = "CombatHintsBtn"
+	_combat_hints_btn.custom_minimum_size = Vector2(156, 36)
+	_combat_hints_btn.pressed.connect(func() -> void:
+		_sfx.play("click")
+		_settings_state["combat_hints"] = not bool(_settings_state.get("combat_hints", true))
+		_apply_and_save_settings()
+	)
+	hints_row.add_child(_combat_hints_btn)
+
+	# Tap-to-Preview / Double-Tap Confirm row
+	var confirm_row := HBoxContainer.new()
+	confirm_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(confirm_row)
+
+	_touch_confirm_lbl = Label.new()
+	_touch_confirm_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	confirm_row.add_child(_touch_confirm_lbl)
+
+	_touch_confirm_btn = Button.new()
+	_touch_confirm_btn.name = "TouchConfirmBtn"
+	_touch_confirm_btn.custom_minimum_size = Vector2(156, 36)
+	_touch_confirm_btn.pressed.connect(func() -> void:
+		_sfx.play("click")
+		_settings_state["touch_confirm"] = not bool(_settings_state.get("touch_confirm", OS.has_feature("mobile")))
+		_apply_and_save_settings()
+	)
+	confirm_row.add_child(_touch_confirm_btn)
+
+	# Fullscreen row (hidden on mobile where immersive mode is always used)
+	_disp_row = HBoxContainer.new()
+	_disp_row.add_theme_constant_override("separation", 12)
+	_disp_row.visible = not OS.has_feature("mobile")
+	vbox.add_child(_disp_row)
+
+	_disp_lbl = Label.new()
+	_disp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_disp_row.add_child(_disp_lbl)
 
 	_fullscreen_btn = Button.new()
 	_fullscreen_btn.name = "FullscreenBtn"
-	_fullscreen_btn.custom_minimum_size = Vector2(140, 36)
+	_fullscreen_btn.custom_minimum_size = Vector2(156, 36)
 	_fullscreen_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_settings_state["fullscreen"] = not bool(_settings_state.get("fullscreen", false))
 		_apply_and_save_settings()
 		_apply_window_mode()
 	)
-	disp_row.add_child(_fullscreen_btn)
+	_disp_row.add_child(_fullscreen_btn)
 
 	vbox.add_child(HSeparator.new())
 
 	_end_run_btn = Button.new()
 	_end_run_btn.name = "EndRunBtn"
-	_end_run_btn.text = "结束本局游戏"
 	_end_run_btn.custom_minimum_size = Vector2(0, 42)
 	_end_run_btn.add_theme_stylebox_override("normal", _make_box(Color(0.36, 0.14, 0.16, 0.96), Color(0.95, 0.38, 0.40, 0.9), 2, 8))
 	_end_run_btn.add_theme_stylebox_override("hover", _make_box(Color(0.48, 0.18, 0.20, 0.98), Color(1.0, 0.56, 0.54, 1.0), 2, 8))
@@ -893,7 +1036,7 @@ func _build_settings_overlay() -> void:
 		_sfx.play("click")
 		if not _end_run_confirm_pending:
 			_end_run_confirm_pending = true
-			_end_run_btn.text = "再次点击确认结束本局并记录历史"
+			_end_run_btn.text = I18n.tr_key("btn_end_run_confirm")
 		else:
 			_end_run_confirm_pending = false
 			_end_current_run_manually()
@@ -902,18 +1045,17 @@ func _build_settings_overlay() -> void:
 
 	_reset_data_btn = Button.new()
 	_reset_data_btn.name = "ResetDataBtn"
-	_reset_data_btn.text = "重置断点存档、历史记录与通关纪录"
 	_reset_data_btn.custom_minimum_size = Vector2(0, 40)
 	_reset_data_btn.add_theme_stylebox_override("normal", _make_box(Color(0.28, 0.13, 0.16, 0.95), Color(0.78, 0.34, 0.38, 0.85), 2, 8))
 	_reset_data_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		if not _reset_confirm_pending:
 			_reset_confirm_pending = true
-			_reset_data_btn.text = "再次点击确认清空全部进度（含历史与炼狱解锁）"
+			_reset_data_btn.text = I18n.tr_key("btn_reset_confirm")
 		else:
 			_reset_confirm_pending = false
 			LevelData.reset_progress_keep_settings()
-			_reset_data_btn.text = "已清空全部进度！"
+			_reset_data_btn.text = I18n.tr_key("btn_reset_done")
 			if not _in_game:
 				_refresh_title_screen()
 				_refresh_difficulty_cards()
@@ -921,28 +1063,34 @@ func _build_settings_overlay() -> void:
 	)
 	vbox.add_child(_reset_data_btn)
 
-	var close_btn := Button.new()
-	close_btn.name = "CloseSettingsBtn"
-	close_btn.text = "完成并返回"
-	close_btn.custom_minimum_size = Vector2(0, 46)
-	close_btn.add_theme_font_size_override("font_size", 18)
-	close_btn.add_theme_stylebox_override("normal", _make_box(Color(0.16, 0.44, 0.82), Color(0.72, 0.88, 1.0), 2, 10))
-	close_btn.pressed.connect(func() -> void:
+	_close_settings_btn = Button.new()
+	_close_settings_btn.name = "CloseSettingsBtn"
+	_close_settings_btn.custom_minimum_size = Vector2(0, 44)
+	_close_settings_btn.add_theme_font_size_override("font_size", 18)
+	_close_settings_btn.add_theme_stylebox_override("normal", _make_box(Color(0.16, 0.44, 0.82), Color(0.72, 0.88, 1.0), 2, 10))
+	_close_settings_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_settings_overlay.visible = false
 		_reset_confirm_pending = false
 		_end_run_confirm_pending = false
 	)
-	vbox.add_child(close_btn)
+	vbox.add_child(_close_settings_btn)
+
+	_settings_version_label = Label.new()
+	_settings_version_label.text = "PowerTower %s" % LevelData.APP_VERSION
+	_settings_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_settings_version_label.add_theme_font_size_override("font_size", 12)
+	_settings_version_label.add_theme_color_override("font_color", Color(0.54, 0.58, 0.70))
+	vbox.add_child(_settings_version_label)
 
 
 func _open_settings() -> void:
 	_settings_state = LevelData.get_settings()
 	_reset_confirm_pending = false
 	_end_run_confirm_pending = false
-	_end_run_btn.text = "结束本局游戏"
+	_end_run_btn.text = I18n.tr_key("btn_end_run")
 	_end_run_btn.visible = _in_game
-	_reset_data_btn.text = "重置断点存档、历史记录与通关纪录"
+	_reset_data_btn.text = I18n.tr_key("btn_reset_data")
 	_reset_data_btn.visible = not _in_game
 	_sync_settings_ui()
 	_settings_overlay.visible = true
@@ -957,9 +1105,11 @@ func _end_current_run_manually() -> void:
 		"status": "ended",
 		"reached_level": _current_level_num,
 		"cleared_count": _cleared_in_run,
+		"rooms_cleared": _get_run_rooms_cleared(),
 		"max_power": _peak_power_in_run,
 		"total_steps": _total_steps + _arena.steps,
-		"result": "主动结束 · 止步第 %d 关（通过 %d 关）" % [_current_level_num, _cleared_in_run],
+		"result_key": "hist_ended_manual",
+		"result_stage": _current_level_num,
 	})
 	_settings_overlay.visible = false
 	_show_title()
@@ -970,30 +1120,128 @@ func _sync_settings_ui() -> void:
 	var bgm_v := float(_settings_state.get("bgm_volume", 0.65))
 	var sfx_on := bool(_settings_state.get("sfx_enabled", true))
 	var sfx_v := float(_settings_state.get("sfx_volume", 0.85))
+	var hints_on := bool(_settings_state.get("combat_hints", true))
+	var confirm_on := bool(_settings_state.get("touch_confirm", OS.has_feature("mobile")))
 	var fs := bool(_settings_state.get("fullscreen", false))
 
-	_bgm_toggle_btn.text = "开启" if bgm_on else "关闭"
+	_lang_btn.text = I18n.get_lang_label() + " ▶"
+	_bgm_toggle_btn.text = I18n.tr_key("opt_on") if bgm_on else I18n.tr_key("opt_off")
 	_bgm_slider.set_value_no_signal(bgm_v)
 	_bgm_val_label.text = "%d%%" % int(round(bgm_v * 100.0))
 
-	_sfx_toggle_btn.text = "开启" if sfx_on else "关闭"
+	_sfx_toggle_btn.text = I18n.tr_key("opt_on") if sfx_on else I18n.tr_key("opt_off")
 	_sfx_slider.set_value_no_signal(sfx_v)
 	_sfx_val_label.text = "%d%%" % int(round(sfx_v * 100.0))
 
-	_fullscreen_btn.text = "全屏模式" if fs else "窗口模式"
+	_combat_hints_btn.text = I18n.tr_key("opt_on") if hints_on else I18n.tr_key("opt_off")
+	_touch_confirm_btn.text = I18n.tr_key("opt_on") if confirm_on else I18n.tr_key("opt_off")
+	_fullscreen_btn.text = I18n.tr_key("opt_fullscreen") if fs else I18n.tr_key("opt_windowed")
 
 
 func _apply_and_save_settings() -> void:
 	_sfx.apply_settings(_settings_state)
+	_arena.apply_gameplay_settings(_settings_state)
 	LevelData.save_settings(_settings_state)
 	_sync_settings_ui()
 
 
 func _apply_window_mode() -> void:
+	if OS.has_feature("mobile"):
+		return
 	var fs := bool(_settings_state.get("fullscreen", false))
 	var target_mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fs else DisplayServer.WINDOW_MODE_WINDOWED
 	if DisplayServer.window_get_mode() != target_mode:
 		DisplayServer.window_set_mode(target_mode)
+
+
+# ==============================================================================
+# 4b. First-Time Quick-Start Rules Overlay
+# ==============================================================================
+
+func _build_rules_overlay() -> void:
+	_rules_overlay = ColorRect.new()
+	_rules_overlay.name = "RulesOverlay"
+	_rules_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rules_overlay.color = Color(0.03, 0.04, 0.08, 0.80)
+	_rules_overlay.visible = false
+	_root_ui.add_child(_rules_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rules_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(640, 0)
+	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.11, 0.19, 0.97), Color(0.95, 0.78, 0.34, 0.95), 3, 16, 30, 24))
+	center.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	card.add_child(vbox)
+
+	_rules_title_label = Label.new()
+	_rules_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rules_title_label.add_theme_font_size_override("font_size", 28)
+	_rules_title_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
+	vbox.add_child(_rules_title_label)
+
+	vbox.add_child(HSeparator.new())
+
+	_rules_sec_titles.clear()
+	_rules_sec_bodies.clear()
+	var accent_colors: Array[Color] = [
+		Color(1.0, 0.60, 0.42),
+		Color(0.54, 0.84, 1.0),
+		Color(0.58, 0.95, 0.72),
+	]
+	for idx in range(3):
+		var box := PanelContainer.new()
+		box.add_theme_stylebox_override("panel", _make_box(Color(0.13, 0.15, 0.24, 0.94), Color(accent_colors[idx].r, accent_colors[idx].g, accent_colors[idx].b, 0.55), 2, 10, 16, 10))
+		vbox.add_child(box)
+
+		var sec_v := VBoxContainer.new()
+		sec_v.add_theme_constant_override("separation", 4)
+		box.add_child(sec_v)
+
+		var st := Label.new()
+		st.add_theme_font_size_override("font_size", 17)
+		st.add_theme_color_override("font_color", accent_colors[idx])
+		sec_v.add_child(st)
+		_rules_sec_titles.append(st)
+
+		var sb := Label.new()
+		sb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sb.add_theme_font_size_override("font_size", 14)
+		sb.add_theme_color_override("font_color", Color(0.88, 0.91, 0.98))
+		sec_v.add_child(sb)
+		_rules_sec_bodies.append(sb)
+
+	_rules_got_it_btn = Button.new()
+	_rules_got_it_btn.name = "RulesGotItBtn"
+	_rules_got_it_btn.custom_minimum_size = Vector2(0, 46)
+	_rules_got_it_btn.add_theme_font_size_override("font_size", 18)
+	_rules_got_it_btn.add_theme_stylebox_override("normal", _make_box(Color(0.14, 0.50, 0.36), Color(0.60, 1.0, 0.78), 2, 10))
+	_rules_got_it_btn.add_theme_stylebox_override("hover", _make_box(Color(0.18, 0.62, 0.44), Color(0.80, 1.0, 0.90), 2, 10))
+	_rules_got_it_btn.pressed.connect(func() -> void:
+		_sfx.play("click")
+		LevelData.mark_tutorial_seen()
+		_rules_overlay.visible = false
+	)
+	vbox.add_child(_rules_got_it_btn)
+
+
+func _open_rules_overlay() -> void:
+	_refresh_rules_text()
+	_rules_overlay.visible = true
+
+
+func _refresh_rules_text() -> void:
+	_rules_title_label.text = I18n.tr_key("rules_title")
+	for i in range(3):
+		var num := i + 1
+		_rules_sec_titles[i].text = I18n.tr_key("rules_%d_title" % num)
+		_rules_sec_bodies[i].text = I18n.tr_key("rules_%d_body" % num)
+	_rules_got_it_btn.text = I18n.tr_key("btn_got_it")
 
 
 # ==============================================================================
@@ -1017,19 +1265,18 @@ func _build_gameplay_hud() -> void:
 	_hud_panel.add_child(top_bar)
 
 	var top_hbox := HBoxContainer.new()
-	top_hbox.add_theme_constant_override("separation", 10)
+	top_hbox.add_theme_constant_override("separation", 8)
 	top_bar.add_child(top_hbox)
 
-	var menu_btn := Button.new()
-	menu_btn.name = "MenuBtn"
-	menu_btn.text = "主菜单"
-	menu_btn.custom_minimum_size = Vector2(74, 38)
-	menu_btn.pressed.connect(func() -> void:
+	_hud_menu_btn = Button.new()
+	_hud_menu_btn.name = "MenuBtn"
+	_hud_menu_btn.custom_minimum_size = Vector2(76, 38)
+	_hud_menu_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_save_checkpoint_now(_arena.is_dead and _retries_left != 0, false)
 		_show_title()
 	)
-	top_hbox.add_child(menu_btn)
+	top_hbox.add_child(_hud_menu_btn)
 
 	var title_vbox := VBoxContainer.new()
 	title_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1049,12 +1296,12 @@ func _build_gameplay_hud() -> void:
 	title_vbox.add_child(_hud_subtitle_label)
 
 	_hud_retry_box = PanelContainer.new()
-	_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.14, 0.24, 0.22, 0.95), Color(0.45, 0.88, 0.68), 2, 8, 12, 4))
+	_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.14, 0.24, 0.22, 0.95), Color(0.45, 0.88, 0.68), 2, 8, 10, 4))
 	top_hbox.add_child(_hud_retry_box)
 
 	_hud_retry_label = Label.new()
 	_hud_retry_label.name = "RetriesLabel"
-	_hud_retry_label.add_theme_font_size_override("font_size", 15)
+	_hud_retry_label.add_theme_font_size_override("font_size", 14)
 	_hud_retry_box.add_child(_hud_retry_label)
 
 	_hud_steps_label = Label.new()
@@ -1065,8 +1312,7 @@ func _build_gameplay_hud() -> void:
 
 	_hud_undo_btn = Button.new()
 	_hud_undo_btn.name = "UndoBtn"
-	_hud_undo_btn.text = "回退一步(Z)"
-	_hud_undo_btn.custom_minimum_size = Vector2(106, 38)
+	_hud_undo_btn.custom_minimum_size = Vector2(104, 38)
 	_hud_undo_btn.pressed.connect(func() -> void:
 		_attempt_undo()
 	)
@@ -1074,33 +1320,39 @@ func _build_gameplay_hud() -> void:
 
 	_hud_retry_btn = Button.new()
 	_hud_retry_btn.name = "RetryBtn"
-	_hud_retry_btn.text = "重开(R)"
-	_hud_retry_btn.custom_minimum_size = Vector2(88, 38)
+	_hud_retry_btn.custom_minimum_size = Vector2(92, 38)
 	_hud_retry_btn.pressed.connect(func() -> void:
 		_attempt_restart_level()
 	)
 	top_hbox.add_child(_hud_retry_btn)
 
-	var hint_btn := Button.new()
-	hint_btn.name = "HintBtn"
-	hint_btn.text = "提示"
-	hint_btn.custom_minimum_size = Vector2(60, 38)
-	hint_btn.pressed.connect(func() -> void:
+	_hud_hint_btn = Button.new()
+	_hud_hint_btn.name = "HintBtn"
+	_hud_hint_btn.custom_minimum_size = Vector2(60, 38)
+	_hud_hint_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_hud_hint_label.text = _arena.get_dynamic_hint()
 		_hud_hint_box.visible = not _hud_hint_box.visible
 	)
-	top_hbox.add_child(hint_btn)
+	top_hbox.add_child(_hud_hint_btn)
 
-	var hud_settings_btn := Button.new()
-	hud_settings_btn.name = "HudSettingsBtn"
-	hud_settings_btn.text = "设置"
-	hud_settings_btn.custom_minimum_size = Vector2(60, 38)
-	hud_settings_btn.pressed.connect(func() -> void:
+	_hud_rules_btn = Button.new()
+	_hud_rules_btn.name = "RulesBtn"
+	_hud_rules_btn.custom_minimum_size = Vector2(54, 38)
+	_hud_rules_btn.pressed.connect(func() -> void:
+		_sfx.play("click")
+		_open_rules_overlay()
+	)
+	top_hbox.add_child(_hud_rules_btn)
+
+	_hud_settings_btn = Button.new()
+	_hud_settings_btn.name = "HudSettingsBtn"
+	_hud_settings_btn.custom_minimum_size = Vector2(68, 38)
+	_hud_settings_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_open_settings()
 	)
-	top_hbox.add_child(hud_settings_btn)
+	top_hbox.add_child(_hud_settings_btn)
 
 	_hud_hint_box = PanelContainer.new()
 	_hud_hint_box.visible = false
@@ -1153,7 +1405,7 @@ func _build_modal_overlay() -> void:
 	_modal_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(520, 0)
+	card.custom_minimum_size = Vector2(540, 0)
 	card.add_theme_stylebox_override("panel", _make_box(Color(0.10, 0.11, 0.19, 0.97), Color(0.95, 0.78, 0.32), 3, 14, 30, 26))
 	center.add_child(card)
 
@@ -1201,6 +1453,67 @@ func _build_modal_overlay() -> void:
 
 
 # ==============================================================================
+# Live Multi-Language UI Refresh
+# ==============================================================================
+
+func _refresh_all_ui_text() -> void:
+	# Title screen
+	_title_heading.text = I18n.tr_key("game_title")
+	_start_btn.text = I18n.tr_key("btn_start")
+	_continue_btn.text = I18n.tr_key("btn_continue")
+	_history_btn.text = I18n.tr_key("btn_history")
+	_title_settings_btn.text = I18n.tr_key("btn_settings")
+	_quit_btn.text = I18n.tr_key("btn_quit")
+	_refresh_title_screen()
+
+	# Difficulty & Seed screen
+	_diff_title_label.text = I18n.tr_key("diff_screen_title")
+	_diff_back_btn.text = I18n.tr_key("btn_back_menu")
+	_seed_lbl.text = I18n.tr_key("seed_label")
+	_seed_input.placeholder_text = I18n.tr_key("seed_placeholder")
+	_paste_seed_btn.text = I18n.tr_key("btn_paste")
+	_zero_seed_btn.text = I18n.tr_key("btn_random_zero")
+	_start_lvl_lbl.text = I18n.tr_key("start_level_label")
+	_start_level_spin.prefix = I18n.tr_key("start_level_prefix")
+	_start_level_spin.suffix = I18n.tr_key("start_level_suffix")
+	_refresh_difficulty_cards()
+	_sync_seed_and_start_level_ui()
+
+	# History screen
+	_history_title_label.text = I18n.tr_key("history_title")
+	_history_back_btn.text = I18n.tr_key("btn_back_menu")
+	_refresh_history_screen()
+
+	# Settings overlay
+	_settings_title_label.text = I18n.tr_key("settings_title")
+	_lang_lbl.text = I18n.tr_key("set_lang")
+	_bgm_lbl.text = I18n.tr_key("set_bgm")
+	_sfx_lbl.text = I18n.tr_key("set_sfx")
+	_combat_hints_lbl.text = I18n.tr_key("set_combat_hints")
+	_touch_confirm_lbl.text = I18n.tr_key("set_touch_confirm")
+	_disp_lbl.text = I18n.tr_key("set_display")
+	_end_run_btn.text = I18n.tr_key("btn_end_run_confirm") if _end_run_confirm_pending else I18n.tr_key("btn_end_run")
+	_reset_data_btn.text = I18n.tr_key("btn_reset_confirm") if _reset_confirm_pending else I18n.tr_key("btn_reset_data")
+	_close_settings_btn.text = I18n.tr_key("btn_close_settings")
+	_sync_settings_ui()
+
+	# Rules overlay
+	_refresh_rules_text()
+
+	# Gameplay HUD
+	_hud_menu_btn.text = I18n.tr_key("hud_menu")
+	_hud_hint_btn.text = I18n.tr_key("hud_hint")
+	_hud_rules_btn.text = I18n.tr_key("hud_rules")
+	_hud_settings_btn.text = I18n.tr_key("hud_settings")
+	if _in_game:
+		_update_hud_headers()
+		_hud_steps_label.text = I18n.tr_fmt("hud_steps_fmt", [_arena.steps])
+		_refresh_retry_ui()
+		if _hud_hint_box.visible:
+			_hud_hint_label.text = _arena.get_dynamic_hint()
+
+
+# ==============================================================================
 # Navigation & Run Lifecycle
 # ==============================================================================
 
@@ -1212,6 +1525,7 @@ func _show_title() -> void:
 	_history_panel.visible = false
 	_hud_panel.visible = false
 	_modal_overlay.visible = false
+	_rules_overlay.visible = false
 	_settings_overlay.visible = false
 	_arena.set_demo_mode(true)
 
@@ -1230,6 +1544,7 @@ func _show_difficulty_screen(prefill_seed: String = "0", prefill_level: int = 1,
 	_history_panel.visible = false
 	_hud_panel.visible = false
 	_modal_overlay.visible = false
+	_rules_overlay.visible = false
 	_settings_overlay.visible = false
 	_arena.set_demo_mode(true)
 
@@ -1242,6 +1557,7 @@ func _show_history_screen() -> void:
 	_history_panel.visible = true
 	_hud_panel.visible = false
 	_modal_overlay.visible = false
+	_rules_overlay.visible = false
 	_settings_overlay.visible = false
 	_arena.set_demo_mode(true)
 
@@ -1256,6 +1572,7 @@ func _start_new_run(diff_key: String, seed_text: String, start_level: int = 1) -
 	_start_level_num = clampi(start_level, 1, 999)
 	_current_level_num = _start_level_num
 	_cleared_in_run = 0
+	_rooms_cleared_prev = 0
 	_peak_power_in_run = 0
 	_total_steps = 0
 
@@ -1284,6 +1601,9 @@ func _start_level_fresh(level_num: int) -> void:
 	_refresh_retry_ui()
 	_save_checkpoint_now(false, false)
 
+	if not LevelData.is_tutorial_seen():
+		_open_rules_overlay()
+
 
 func _resume_saved_run() -> void:
 	if not LevelData.has_active_run():
@@ -1296,6 +1616,7 @@ func _resume_saved_run() -> void:
 	_start_level_num = maxi(1, int(run.get("start_level", 1)))
 	_current_level_num = maxi(1, int(run.get("level_num", 1)))
 	_cleared_in_run = int(run.get("cleared_in_run", maxi(0, _current_level_num - _start_level_num)))
+	_rooms_cleared_prev = int(run.get("rooms_cleared_prev", int(run.get("total_steps", 0))))
 	_peak_power_in_run = int(run.get("peak_power_in_run", 0))
 	_retries_left = int(run.get("retries_left", -1))
 	_total_steps = int(run.get("total_steps", 0))
@@ -1306,9 +1627,11 @@ func _resume_saved_run() -> void:
 		LevelData.update_history_entry(_run_id, {
 			"reached_level": _current_level_num,
 			"cleared_count": _cleared_in_run,
+			"rooms_cleared": _rooms_cleared_prev,
 			"max_power": _peak_power_in_run,
 			"total_steps": _total_steps,
-			"result": "进行中 · 当前第 %d 关" % _current_level_num,
+			"result_key": "hist_active_level",
+			"result_stage": _current_level_num,
 		})
 
 	var pending_next := bool(run.get("pending_next_level", false))
@@ -1330,6 +1653,7 @@ func _resume_saved_run() -> void:
 	_history_panel.visible = false
 	_hud_panel.visible = true
 	_modal_overlay.visible = false
+	_rules_overlay.visible = false
 	_settings_overlay.visible = false
 	_hud_hint_box.visible = false
 
@@ -1338,7 +1662,7 @@ func _resume_saved_run() -> void:
 	_refresh_retry_ui()
 
 	if bool(run.get("pending_retry", false)) or _arena.is_dead:
-		_show_defeat_or_gameover_modal(_arena.last_death_reason if not _arena.last_death_reason.is_empty() else "上次行动阵亡，请选择重开本关或回退一步。")
+		_show_defeat_or_gameover_modal(_arena.last_death_reason if not _arena.last_death_reason.is_empty() else I18n.tr_key("die_resume_fallback"))
 
 
 func _save_checkpoint_now(pending_retry: bool = false, pending_next_level: bool = false, override_level_num: int = -1) -> void:
@@ -1356,6 +1680,7 @@ func _save_checkpoint_now(pending_retry: bool = false, pending_next_level: bool 
 		"start_level": _start_level_num,
 		"level_num": lvl_to_save,
 		"cleared_in_run": _cleared_in_run,
+		"rooms_cleared_prev": _rooms_cleared_prev,
 		"peak_power_in_run": _peak_power_in_run,
 		"retries_left": retries_to_save,
 		"total_steps": _total_steps,
@@ -1377,9 +1702,9 @@ func _save_checkpoint_now(pending_retry: bool = false, pending_next_level: bool 
 
 func _update_hud_headers() -> void:
 	var cfg := LevelData.get_difficulty_config(_current_diff)
-	_hud_level_label.text = "第 %d 关 [%s]" % [_current_level_num, String(cfg["short"])]
-	var start_note := " · 自第%d关复盘" % _start_level_num if _start_level_num > 1 else ""
-	_hud_subtitle_label.text = "种子：%s%s" % [_current_seed_text, start_note]
+	_hud_level_label.text = I18n.tr_fmt("hud_level_fmt", [_current_level_num, String(cfg["short"])])
+	var start_note := I18n.tr_fmt("hud_replay_note", [_start_level_num]) if _start_level_num > 1 else ""
+	_hud_subtitle_label.text = I18n.tr_fmt("hud_seed_fmt", [_current_seed_text, start_note])
 
 
 func _refresh_retry_ui() -> void:
@@ -1387,22 +1712,22 @@ func _refresh_retry_ui() -> void:
 	var max_r := int(cfg["max_retries"])
 
 	if max_r < 0:
-		_hud_retry_label.text = "重试: ∞"
-		_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.10, 0.28, 0.24, 0.95), Color(0.42, 0.92, 0.72), 2, 8, 12, 4))
-		_hud_undo_btn.text = "回退一步(Z)"
-		_hud_retry_btn.text = "重开(R)"
+		_hud_retry_label.text = I18n.tr_key("hud_retry_inf")
+		_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.10, 0.28, 0.24, 0.95), Color(0.42, 0.92, 0.72), 2, 8, 10, 4))
+		_hud_undo_btn.text = I18n.tr_key("hud_undo")
+		_hud_retry_btn.text = I18n.tr_key("hud_retry")
 		_hud_undo_btn.disabled = not _arena.can_undo()
 		_hud_retry_btn.disabled = false
 	else:
-		_hud_retry_label.text = "重试: %d/%d" % [_retries_left, max_r]
+		_hud_retry_label.text = I18n.tr_fmt("hud_retry_fmt", [_retries_left, max_r])
 		if _retries_left <= 0:
-			_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.36, 0.10, 0.12, 0.95), Color(1.0, 0.36, 0.36), 2, 8, 12, 4))
+			_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.36, 0.10, 0.12, 0.95), Color(1.0, 0.36, 0.36), 2, 8, 10, 4))
 		elif _retries_left == 1:
-			_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.36, 0.22, 0.08, 0.95), Color(1.0, 0.68, 0.24), 2, 8, 12, 4))
+			_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.36, 0.22, 0.08, 0.95), Color(1.0, 0.68, 0.24), 2, 8, 10, 4))
 		else:
-			_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.14, 0.22, 0.36, 0.95), Color(0.55, 0.78, 1.0), 2, 8, 12, 4))
-		_hud_undo_btn.text = "回退一步(-1)" if _arena.is_dead else "回退一步(Z)"
-		_hud_retry_btn.text = "重开(-1)"
+			_hud_retry_box.add_theme_stylebox_override("panel", _make_box(Color(0.14, 0.22, 0.36, 0.95), Color(0.55, 0.78, 1.0), 2, 8, 10, 4))
+		_hud_undo_btn.text = I18n.tr_key("hud_undo_cost") if _arena.is_dead else I18n.tr_key("hud_undo")
+		_hud_retry_btn.text = I18n.tr_key("hud_retry_cost")
 		_hud_undo_btn.disabled = (not _arena.can_undo()) or (_arena.is_dead and _retries_left <= 0)
 		_hud_retry_btn.disabled = (_retries_left <= 0) or (_arena.steps == 0 and not _arena.is_dead)
 
@@ -1447,7 +1772,7 @@ func _attempt_restart_level() -> void:
 # ==============================================================================
 
 func _on_arena_state_changed(hero_power: int, steps: int, _can_undo: bool) -> void:
-	_hud_steps_label.text = "步数 %d" % steps
+	_hud_steps_label.text = I18n.tr_fmt("hud_steps_fmt", [steps])
 	if hero_power > _peak_power_in_run:
 		_peak_power_in_run = hero_power
 	_refresh_retry_ui()
@@ -1469,9 +1794,11 @@ func _on_arena_board_updated() -> void:
 				"status": "ended",
 				"reached_level": _current_level_num,
 				"cleared_count": _cleared_in_run,
+				"rooms_cleared": _get_run_rooms_cleared(),
 				"max_power": _peak_power_in_run,
 				"total_steps": _total_steps + _arena.steps,
-				"result": "挑战终结 · 阵亡于第 %d 关" % _current_level_num,
+				"result_key": "hist_ended_dead",
+				"result_stage": _current_level_num,
 			})
 		else:
 			_save_checkpoint_now(true, false)
@@ -1480,6 +1807,7 @@ func _on_arena_board_updated() -> void:
 		LevelData.update_history_entry(_run_id, {
 			"reached_level": _current_level_num,
 			"cleared_count": _cleared_in_run,
+			"rooms_cleared": _get_run_rooms_cleared(),
 			"max_power": _peak_power_in_run,
 			"total_steps": _total_steps + _arena.steps,
 		})
@@ -1487,6 +1815,7 @@ func _on_arena_board_updated() -> void:
 
 func _on_victory(final_power: int, steps: int) -> void:
 	_total_steps += steps
+	_rooms_cleared_prev += steps
 	_cleared_in_run += 1
 	_peak_power_in_run = maxi(_peak_power_in_run, final_power)
 
@@ -1499,36 +1828,38 @@ func _on_victory(final_power: int, steps: int) -> void:
 		"status": "active",
 		"reached_level": _current_level_num + 1,
 		"cleared_count": _cleared_in_run,
+		"rooms_cleared": _rooms_cleared_prev,
 		"max_power": _peak_power_in_run,
 		"total_steps": _total_steps,
-		"result": "进行中 · 已通过第 %d 关" % _current_level_num,
+		"result_key": "hist_active_cleared",
+		"result_stage": _current_level_num,
 	})
 
 	# Auto-save checkpoint ready for next level!
 	_save_checkpoint_now(false, true, _current_level_num + 1)
 
-	_modal_title.text = "第 %d 关 · 讨伐成功！" % _current_level_num
+	_modal_title.text = I18n.tr_fmt("vic_title", [_current_level_num])
 	_modal_title.add_theme_color_override("font_color", Color(0.42, 1.0, 0.62))
-	_modal_body.text = "魔王灰飞烟灭！下一座更高、更险峻的魔塔正在前方等待。"
+	_modal_body.text = I18n.tr_key("vic_body")
 
 	if bool(res.get("just_unlocked_hell", false)):
 		_modal_unlock_banner.visible = true
-		_modal_unlock_label.text = "🔥 成就达成！困难模式首次突破第 5 关，已永久解锁【炼狱模式】！"
+		_modal_unlock_label.text = I18n.tr_key("vic_unlock_hell")
 	else:
 		_modal_unlock_banner.visible = false
 
-	var record_tag := "  ★新纪录!" if bool(res.get("is_new_best", false)) else ""
-	var perfect_tag := "  [超越/达到参考解!]" if final_power >= max_p else "  (参考路线 %d)" % max_p
-	_modal_stats.text = "难度：%s%s  |  种子：%s\n最终战力：%d%s\n本关步数：%d 步  |  累计步数：%d 步" % [
+	var record_tag := I18n.tr_key("vic_new_best") if bool(res.get("is_new_best", false)) else ""
+	var perfect_tag := I18n.tr_key("vic_perfect") if final_power >= max_p else I18n.tr_fmt("vic_ref_power", [max_p])
+	_modal_stats.text = I18n.tr_fmt("vic_stats", [
 		String(cfg["name"]), record_tag, _current_seed_text,
-		final_power, perfect_tag, steps, _total_steps
-	]
+		final_power, perfect_tag, steps, _rooms_cleared_prev
+	])
 
 	_clear_modal_buttons()
 	var next_btn := Button.new()
 	next_btn.name = "NextLevelBtn"
-	next_btn.text = "进入第 %d 关" % (_current_level_num + 1)
-	next_btn.custom_minimum_size = Vector2(160, 44)
+	next_btn.text = I18n.tr_fmt("btn_next_level", [_current_level_num + 1])
+	next_btn.custom_minimum_size = Vector2(168, 44)
 	next_btn.add_theme_stylebox_override("normal", _make_box(Color(0.14, 0.52, 0.34), Color(0.55, 1.0, 0.72), 2, 8))
 	next_btn.add_theme_stylebox_override("hover", _make_box(Color(0.18, 0.64, 0.42), Color(0.76, 1.0, 0.86), 2, 8))
 	next_btn.pressed.connect(func() -> void:
@@ -1539,8 +1870,8 @@ func _on_victory(final_power: int, steps: int) -> void:
 
 	var home_btn := Button.new()
 	home_btn.name = "VictoryMenuBtn"
-	home_btn.text = "保存并返回主菜单"
-	home_btn.custom_minimum_size = Vector2(150, 44)
+	home_btn.text = I18n.tr_key("btn_save_menu")
+	home_btn.custom_minimum_size = Vector2(156, 44)
 	home_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_show_title()
@@ -1561,29 +1892,32 @@ func _show_defeat_or_gameover_modal(reason: String) -> void:
 
 	# Out of retries -> Run Over!
 	if max_r >= 0 and _retries_left <= 0:
+		var total_rooms := _get_run_rooms_cleared()
 		LevelData.clear_active_run()
 		LevelData.update_history_entry(_run_id, {
 			"status": "ended",
 			"reached_level": _current_level_num,
 			"cleared_count": _cleared_in_run,
+			"rooms_cleared": total_rooms,
 			"max_power": _peak_power_in_run,
 			"total_steps": _total_steps + _arena.steps,
-			"result": "挑战终结 · 阵亡于第 %d 关" % _current_level_num,
+			"result_key": "hist_ended_dead",
+			"result_stage": _current_level_num,
 		})
 
-		_modal_title.text = "挑 战 终 结"
+		_modal_title.text = I18n.tr_key("over_title")
 		_modal_title.add_theme_color_override("font_color", Color(1.0, 0.30, 0.32))
-		_modal_body.text = reason + "\n本关重试次数已耗尽，本局种子与成绩已写入「游玩历史」。"
+		_modal_body.text = reason + I18n.tr_key("over_body_suffix")
 		var best_lvl := int(LevelData.load_save()["best_level"].get(_current_diff, 0))
-		_modal_stats.text = "难度：%s  |  种子：%s\n本次通过关卡：%d 关（止步第 %d 关）  |  历史最高：%d 关" % [
-			String(cfg["name"]), _current_seed_text, _cleared_in_run, _current_level_num, best_lvl
-		]
+		_modal_stats.text = I18n.tr_fmt("over_stats", [
+			String(cfg["name"]), _current_seed_text, _cleared_in_run, _current_level_num, total_rooms, best_lvl
+		])
 
 		_clear_modal_buttons()
 		var review_btn := Button.new()
 		review_btn.name = "ReviewCurrentLevelBtn"
-		review_btn.text = "复盘第 %d 关" % _current_level_num
-		review_btn.custom_minimum_size = Vector2(132, 44)
+		review_btn.text = I18n.tr_fmt("btn_review_level", [_current_level_num])
+		review_btn.custom_minimum_size = Vector2(138, 44)
 		review_btn.add_theme_stylebox_override("normal", _make_box(Color(0.16, 0.44, 0.82), Color(1.0, 0.86, 0.36), 2, 8))
 		review_btn.pressed.connect(func() -> void:
 			_sfx.play("click")
@@ -1592,20 +1926,20 @@ func _show_defeat_or_gameover_modal(reason: String) -> void:
 		_modal_btn_box.add_child(review_btn)
 
 		var copy_btn := Button.new()
-		copy_btn.text = "复制种子"
-		copy_btn.custom_minimum_size = Vector2(104, 44)
+		copy_btn.text = I18n.tr_key("btn_copy_seed")
+		copy_btn.custom_minimum_size = Vector2(108, 44)
 		var cap_seed := _current_seed_text
 		copy_btn.pressed.connect(func() -> void:
 			_sfx.play("click")
 			DisplayServer.clipboard_set(cap_seed)
-			copy_btn.text = "✓ 已复制"
+			copy_btn.text = I18n.tr_key("btn_copied")
 		)
 		_modal_btn_box.add_child(copy_btn)
 
 		var pick_btn := Button.new()
 		pick_btn.name = "ChangeDiffBtn"
-		pick_btn.text = "新游戏"
-		pick_btn.custom_minimum_size = Vector2(92, 44)
+		pick_btn.text = I18n.tr_key("btn_new_game")
+		pick_btn.custom_minimum_size = Vector2(96, 44)
 		pick_btn.pressed.connect(func() -> void:
 			_sfx.play("click")
 			_show_difficulty_screen()
@@ -1613,7 +1947,7 @@ func _show_defeat_or_gameover_modal(reason: String) -> void:
 		_modal_btn_box.add_child(pick_btn)
 
 		var home_btn := Button.new()
-		home_btn.text = "主菜单"
+		home_btn.text = I18n.tr_key("btn_main_menu")
 		home_btn.custom_minimum_size = Vector2(88, 44)
 		home_btn.pressed.connect(func() -> void:
 			_sfx.play("click")
@@ -1625,20 +1959,20 @@ func _show_defeat_or_gameover_modal(reason: String) -> void:
 		return
 
 	# Retries available (or unlimited in Easy)
-	_modal_title.text = "挑战失败"
+	_modal_title.text = I18n.tr_key("def_title")
 	_modal_title.add_theme_color_override("font_color", Color(1.0, 0.40, 0.38))
 	_modal_body.text = reason
 	if max_r < 0:
-		_modal_stats.text = "简单模式：无限次重试与回退，换个顺序再试一次！"
+		_modal_stats.text = I18n.tr_key("def_easy_stats")
 	else:
-		_modal_stats.text = "%s · 本关剩余重试次数：%d / %d 次" % [String(cfg["name"]), _retries_left, max_r]
+		_modal_stats.text = I18n.tr_fmt("def_limited_stats", [String(cfg["name"]), _retries_left, max_r])
 
 	_clear_modal_buttons()
 	if _arena.can_undo():
 		var undo_btn := Button.new()
 		undo_btn.name = "ModalUndoBtn"
-		undo_btn.text = "回退一步(Z)" if max_r < 0 else "回退一步 (-1重试)"
-		undo_btn.custom_minimum_size = Vector2(148, 44)
+		undo_btn.text = I18n.tr_key("btn_modal_undo") if max_r < 0 else I18n.tr_key("btn_modal_undo_cost")
+		undo_btn.custom_minimum_size = Vector2(154, 44)
 		undo_btn.add_theme_stylebox_override("normal", _make_box(Color(0.18, 0.42, 0.76), Color(0.65, 0.85, 1.0), 2, 8))
 		undo_btn.pressed.connect(func() -> void:
 			_attempt_undo()
@@ -1647,8 +1981,8 @@ func _show_defeat_or_gameover_modal(reason: String) -> void:
 
 	var retry_btn := Button.new()
 	retry_btn.name = "ModalRetryBtn"
-	retry_btn.text = "重开本关(R)" if max_r < 0 else "重开本关 (-1重试)"
-	retry_btn.custom_minimum_size = Vector2(148, 44)
+	retry_btn.text = I18n.tr_key("btn_modal_retry") if max_r < 0 else I18n.tr_key("btn_modal_retry_cost")
+	retry_btn.custom_minimum_size = Vector2(154, 44)
 	retry_btn.add_theme_stylebox_override("normal", _make_box(Color(0.52, 0.34, 0.12), Color(1.0, 0.82, 0.36), 2, 8))
 	retry_btn.pressed.connect(func() -> void:
 		_attempt_restart_level()
@@ -1656,8 +1990,8 @@ func _show_defeat_or_gameover_modal(reason: String) -> void:
 	_modal_btn_box.add_child(retry_btn)
 
 	var menu_btn := Button.new()
-	menu_btn.text = "主菜单"
-	menu_btn.custom_minimum_size = Vector2(90, 44)
+	menu_btn.text = I18n.tr_key("btn_main_menu")
+	menu_btn.custom_minimum_size = Vector2(92, 44)
 	menu_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_show_title()
@@ -1674,6 +2008,12 @@ func _clear_modal_buttons() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if _rules_overlay.visible:
+			if event.keycode == KEY_ESCAPE or event.keycode == KEY_ENTER or event.keycode == KEY_SPACE:
+				_sfx.play("click")
+				LevelData.mark_tutorial_seen()
+				_rules_overlay.visible = false
+			return
 		if _settings_overlay.visible:
 			if event.keycode == KEY_ESCAPE:
 				_sfx.play("click")
