@@ -1,6 +1,7 @@
 # PowerTower / 战力高塔 / 戦力の塔
 
 <p align="center">
+  <a href="https://llkasbc.itch.io/powertower"><strong>▶ Play in Browser on itch.io（浏览器在线试玩）</strong></a><br>
   <a href="#简体中文">简体中文</a> ·
   <a href="#english">English</a> ·
   <a href="#日本語">日本語</a>
@@ -40,10 +41,10 @@
 
 ### 下载与运行
 前往右侧 **Releases** 下载对应平台安装包：
-- **Web (HTML5)**：`PowerTower-v1.1.0-web.zip`
-- **Windows (x86_64)**：`PowerTower-v1.1.0-windows-x86_64.exe`
-- **Linux (x86_64)**：`PowerTower-v1.1.0-linux-x86_64`
-- **Android (arm64)**：`PowerTower-v1.1.0-android-arm64.apk`
+- **Web (HTML5)**：`PowerTower-v1.1.1-web.zip`
+- **Windows (x86_64)**：`PowerTower-v1.1.1-windows-x86_64.exe`
+- **Linux (x86_64)**：`PowerTower-v1.1.1-linux-x86_64`
+- **Android (arm64)**：`PowerTower-v1.1.1-android-arm64.apk`
 
 源码运行：安装 **Godot Engine 4.7+**，导入 `project.godot` 后按 `F5` 运行。
 
@@ -81,10 +82,10 @@ Easy to grasp in 10 seconds, endlessly replayable with deterministic seeded towe
 
 ### Download & Run
 Download pre-built binaries from **Releases**:
-- **Web (HTML5)**: `PowerTower-v1.1.0-web.zip`
-- **Windows (x86_64)**: `PowerTower-v1.1.0-windows-x86_64.exe`
-- **Linux (x86_64)**: `PowerTower-v1.1.0-linux-x86_64`
-- **Android (arm64)**: `PowerTower-v1.1.0-android-arm64.apk`
+- **Web (HTML5)**: `PowerTower-v1.1.1-web.zip`
+- **Windows (x86_64)**: `PowerTower-v1.1.1-windows-x86_64.exe`
+- **Linux (x86_64)**: `PowerTower-v1.1.1-linux-x86_64`
+- **Android (arm64)**: `PowerTower-v1.1.1-android-arm64.apk`
 
 From source: Install **Godot Engine 4.7+**, open `project.godot`, and press `F5`.
 
@@ -122,10 +123,10 @@ From source: Install **Godot Engine 4.7+**, open `project.godot`, and press `F5`
 
 ### ダウンロード・実行方法
 右側の **Releases** から各プラットフォーム版を入手できます：
-- **Web (HTML5)**：`PowerTower-v1.1.0-web.zip`
-- **Windows (x86_64)**：`PowerTower-v1.1.0-windows-x86_64.exe`
-- **Linux (x86_64)**：`PowerTower-v1.1.0-linux-x86_64`
-- **Android (arm64)**：`PowerTower-v1.1.0-android-arm64.apk`
+- **Web (HTML5)**：`PowerTower-v1.1.1-web.zip`
+- **Windows (x86_64)**：`PowerTower-v1.1.1-windows-x86_64.exe`
+- **Linux (x86_64)**：`PowerTower-v1.1.1-linux-x86_64`
+- **Android (arm64)**：`PowerTower-v1.1.1-android-arm64.apk`
 
 ソースから実行：**Godot Engine 4.7+** をインストールし、`project.godot` を開いて `F5` で起動します。
 

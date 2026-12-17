@@ -21,6 +21,11 @@ const STRINGS := {
 		"en": "POWER TOWER",
 		"ja": "戦 力 の 塔",
 	},
+	"game_subtitle": {
+		"zh": "◆  无 尽 策 略 数 值 爬 塔  ◆",
+		"en": "◆  ENDLESS NUMBER STRATEGY  ◆",
+		"ja": "◆  無 尽 の 戦 略 数 値 タ ワ ー  ◆",
+	},
 	"btn_start": {"zh": "开始游戏", "en": "Start Game", "ja": "ゲーム開始"},
 	"btn_continue": {"zh": "继续游戏", "en": "Continue", "ja": "つづきから"},
 	"btn_history": {"zh": "游玩历史", "en": "Play History", "ja": "プレイ履歴"},

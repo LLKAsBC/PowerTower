@@ -1,7 +1,7 @@
 class_name LevelData
 extends RefCounted
 
-const APP_VERSION := "v1.1.0"
+const APP_VERSION := "v1.1.1"
 const SAVE_PATH := "user://power_tower_save.json"
 const LEGACY_SAVE_FILE := "idiot_game_save.json"
 

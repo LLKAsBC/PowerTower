@@ -17,6 +17,8 @@ var _modal_overlay: ColorRect
 
 # Title screen widgets
 var _title_heading: Label
+var _title_subtitle: Label
+var _title_lang_btn: Button
 var _start_btn: Button
 var _continue_btn: Button
 var _continue_info_label: Label
@@ -202,22 +204,25 @@ func _build_theme() -> Theme:
 	th.default_font = _font
 	th.default_font_size = 16
 
-	var btn_normal := _make_box(Color(0.18, 0.21, 0.34, 0.96), Color(0.46, 0.56, 0.78, 0.9), 2, 8)
-	var btn_hover := _make_box(Color(0.25, 0.31, 0.48, 0.98), Color(1.0, 0.84, 0.34, 0.95), 2, 8)
-	var btn_pressed := _make_box(Color(0.13, 0.16, 0.26, 0.98), Color(0.95, 0.74, 0.22, 1.0), 2, 8)
-	var btn_disabled := _make_box(Color(0.12, 0.13, 0.19, 0.65), Color(0.28, 0.30, 0.38, 0.5), 1, 8)
+	var btn_normal := _make_bevel_btn(Color(0.15, 0.18, 0.30, 0.94), Color(0.50, 0.60, 0.82, 0.88), 10, 14, 8, false)
+	var btn_hover := _make_bevel_btn(Color(0.22, 0.27, 0.44, 0.98), Color(1.0, 0.85, 0.38, 0.96), 10, 14, 8, false)
+	var btn_pressed := _make_bevel_btn(Color(0.10, 0.12, 0.21, 0.98), Color(0.95, 0.74, 0.24, 1.0), 10, 14, 8, true)
+	var btn_disabled := _make_box(Color(0.10, 0.11, 0.17, 0.62), Color(0.28, 0.30, 0.38, 0.45), 1, 10, 14, 8)
 
 	th.set_stylebox("normal", "Button", btn_normal)
 	th.set_stylebox("hover", "Button", btn_hover)
 	th.set_stylebox("pressed", "Button", btn_pressed)
 	th.set_stylebox("disabled", "Button", btn_disabled)
 	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	th.set_color("font_color", "Button", Color(0.95, 0.97, 1.0))
+	th.set_color("font_color", "Button", Color(0.96, 0.97, 1.0))
 	th.set_color("font_hover_color", "Button", Color(1.0, 0.96, 0.78))
-	th.set_color("font_disabled_color", "Button", Color(0.50, 0.54, 0.62))
+	th.set_color("font_pressed_color", "Button", Color(1.0, 0.90, 0.62))
+	th.set_color("font_disabled_color", "Button", Color(0.48, 0.52, 0.60))
+	th.set_color("font_outline_color", "Button", Color(0.04, 0.05, 0.10, 0.72))
+	th.set_constant("outline_size", "Button", 2)
 
-	var le_normal := _make_box(Color(0.08, 0.10, 0.17, 0.98), Color(0.45, 0.55, 0.78, 0.9), 2, 8, 12, 8)
-	var le_focus := _make_box(Color(0.10, 0.13, 0.22, 0.98), Color(1.0, 0.84, 0.34, 1.0), 2, 8, 12, 8)
+	var le_normal := _make_box(Color(0.07, 0.09, 0.16, 0.96), Color(0.45, 0.55, 0.78, 0.88), 2, 8, 12, 8)
+	var le_focus := _make_box(Color(0.09, 0.12, 0.21, 0.98), Color(1.0, 0.84, 0.34, 1.0), 2, 8, 12, 8)
 	var le_readonly := _make_box(Color(0.07, 0.08, 0.13, 0.75), Color(0.28, 0.32, 0.42, 0.6), 1, 8, 12, 8)
 	th.set_stylebox("normal", "LineEdit", le_normal)
 	th.set_stylebox("focus", "LineEdit", le_focus)
@@ -227,7 +232,7 @@ func _build_theme() -> Theme:
 	return th
 
 
-func _make_box(bg: Color, border: Color, border_w: int = 2, radius: int = 10, pad_x: int = 12, pad_y: int = 8) -> StyleBoxFlat:
+func _make_box(bg: Color, border: Color, border_w: int = 2, radius: int = 10, pad_x: int = 12, pad_y: int = 8, shadow_sz: int = 0, shadow_col: Color = Color(0.0, 0.0, 0.04, 0.52)) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
@@ -243,7 +248,46 @@ func _make_box(bg: Color, border: Color, border_w: int = 2, radius: int = 10, pa
 	sb.content_margin_right = pad_x
 	sb.content_margin_top = pad_y
 	sb.content_margin_bottom = pad_y
+	if shadow_sz > 0:
+		sb.shadow_size = shadow_sz
+		sb.shadow_color = shadow_col
+		sb.shadow_offset = Vector2(0, 4)
 	return sb
+
+
+func _make_bevel_btn(bg: Color, border: Color, radius: int = 12, pad_x: int = 16, pad_y: int = 9, is_pressed: bool = false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2 if is_pressed else 5
+	sb.corner_radius_top_left = radius
+	sb.corner_radius_top_right = radius
+	sb.corner_radius_bottom_left = radius
+	sb.corner_radius_bottom_right = radius
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y + (2 if is_pressed else 0)
+	sb.content_margin_bottom = pad_y - (1 if is_pressed else 0)
+	sb.shadow_size = 2 if is_pressed else 8
+	sb.shadow_color = Color(0.0, 0.0, 0.05, 0.45)
+	sb.shadow_offset = Vector2(0, 1 if is_pressed else 4)
+	return sb
+
+
+func _style_menu_button(btn: Button, bg: Color, border: Color, hover_bg: Color, hover_border: Color) -> void:
+	btn.add_theme_stylebox_override("normal", _make_bevel_btn(bg, border, 12, 18, 10, false))
+	btn.add_theme_stylebox_override("hover", _make_bevel_btn(hover_bg, hover_border, 12, 18, 10, false))
+	btn.add_theme_stylebox_override("pressed", _make_bevel_btn(bg.darkened(0.20), hover_border, 12, 18, 10, true))
+
+
+func _make_gold_divider() -> ColorRect:
+	var line := ColorRect.new()
+	line.custom_minimum_size = Vector2(0, 2)
+	line.color = Color(0.92, 0.76, 0.36, 0.45)
+	return line
 
 
 func _get_run_rooms_cleared() -> int:
@@ -264,43 +308,72 @@ func _build_title_screen() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_title_panel.add_child(center)
 
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(540, 0)
-	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.10, 0.18, 0.93), Color(0.88, 0.72, 0.30, 0.92), 3, 16, 36, 28))
-	center.add_child(card)
+	var outer_v := VBoxContainer.new()
+	outer_v.add_theme_constant_override("separation", 18)
+	outer_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.add_child(outer_v)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 13)
-	card.add_child(vbox)
+	# Floating Emblem Title Crest above the translucent obsidian-gold card
+	var crest_v := VBoxContainer.new()
+	crest_v.add_theme_constant_override("separation", 4)
+	outer_v.add_child(crest_v)
 
 	_title_heading = Label.new()
 	_title_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_heading.add_theme_font_size_override("font_size", 46)
-	_title_heading.add_theme_color_override("font_color", Color(0.98, 0.96, 1.0))
-	vbox.add_child(_title_heading)
+	_title_heading.add_theme_font_size_override("font_size", 56)
+	_title_heading.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62))
+	_title_heading.add_theme_color_override("font_outline_color", Color(0.18, 0.10, 0.04, 0.96))
+	_title_heading.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.06, 0.85))
+	_title_heading.add_theme_constant_override("outline_size", 8)
+	_title_heading.add_theme_constant_override("shadow_offset_x", 0)
+	_title_heading.add_theme_constant_override("shadow_offset_y", 5)
+	_title_heading.add_theme_constant_override("shadow_outline_size", 6)
+	crest_v.add_child(_title_heading)
 
-	vbox.add_child(HSeparator.new())
+	_title_subtitle = Label.new()
+	_title_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_subtitle.add_theme_font_size_override("font_size", 15)
+	_title_subtitle.add_theme_color_override("font_color", Color(0.90, 0.84, 0.66, 0.95))
+	_title_subtitle.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.12, 0.92))
+	_title_subtitle.add_theme_constant_override("outline_size", 4)
+	crest_v.add_child(_title_subtitle)
 
-	# Option 1: Start Game
+	# Translucent Dark-Fantasy Obsidian & Antique-Gold Card
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(460, 0)
+	card.add_theme_stylebox_override("panel", _make_box(Color(0.06, 0.07, 0.14, 0.78), Color(0.92, 0.76, 0.34, 0.88), 2, 18, 32, 24, 24, Color(0.0, 0.0, 0.05, 0.68)))
+	outer_v.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	card.add_child(vbox)
+
+	# Option 1: Start Game (Royal Sapphire + Gold Trim)
 	_start_btn = Button.new()
 	_start_btn.name = "StartGameBtn"
-	_start_btn.custom_minimum_size = Vector2(0, 48)
-	_start_btn.add_theme_font_size_override("font_size", 19)
-	_start_btn.add_theme_stylebox_override("normal", _make_box(Color(0.16, 0.44, 0.82), Color(1.0, 0.86, 0.36), 2, 10))
-	_start_btn.add_theme_stylebox_override("hover", _make_box(Color(0.22, 0.54, 0.94), Color(1.0, 0.94, 0.55), 2, 10))
+	_start_btn.custom_minimum_size = Vector2(0, 52)
+	_start_btn.add_theme_font_size_override("font_size", 20)
+	_style_menu_button(
+		_start_btn,
+		Color(0.14, 0.38, 0.76, 0.96), Color(1.0, 0.84, 0.36, 0.96),
+		Color(0.20, 0.49, 0.90, 0.98), Color(1.0, 0.94, 0.58, 1.0)
+	)
 	_start_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_show_difficulty_screen()
 	)
 	vbox.add_child(_start_btn)
 
-	# Option 2: Continue (auto-saved checkpoint)
+	# Option 2: Continue (Emerald Jade + Mint Trim)
 	_continue_btn = Button.new()
 	_continue_btn.name = "ContinueGameBtn"
-	_continue_btn.custom_minimum_size = Vector2(0, 46)
+	_continue_btn.custom_minimum_size = Vector2(0, 48)
 	_continue_btn.add_theme_font_size_override("font_size", 18)
-	_continue_btn.add_theme_stylebox_override("normal", _make_box(Color(0.14, 0.42, 0.34, 0.96), Color(0.45, 0.92, 0.68, 0.9), 2, 10))
-	_continue_btn.add_theme_stylebox_override("hover", _make_box(Color(0.18, 0.54, 0.42, 0.98), Color(0.68, 1.0, 0.82, 1.0), 2, 10))
+	_style_menu_button(
+		_continue_btn,
+		Color(0.11, 0.38, 0.30, 0.95), Color(0.44, 0.90, 0.68, 0.90),
+		Color(0.16, 0.48, 0.38, 0.98), Color(0.68, 1.0, 0.84, 1.0)
+	)
 	_continue_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_resume_saved_run()
@@ -312,23 +385,28 @@ func _build_title_screen() -> void:
 	_continue_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_continue_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_continue_info_label.add_theme_font_size_override("font_size", 12)
-	_continue_info_label.add_theme_color_override("font_color", Color(0.62, 0.86, 0.78))
+	_continue_info_label.add_theme_color_override("font_color", Color(0.62, 0.90, 0.78))
 	vbox.add_child(_continue_info_label)
 
-	# Option 3: Play History
+	vbox.add_child(_make_gold_divider())
+
+	# Option 3: Play History (Amethyst + Lavender Trim)
 	_history_btn = Button.new()
 	_history_btn.name = "HistoryBtn"
 	_history_btn.custom_minimum_size = Vector2(0, 44)
 	_history_btn.add_theme_font_size_override("font_size", 17)
-	_history_btn.add_theme_stylebox_override("normal", _make_box(Color(0.20, 0.22, 0.38, 0.96), Color(0.66, 0.62, 0.92, 0.88), 2, 10))
-	_history_btn.add_theme_stylebox_override("hover", _make_box(Color(0.27, 0.30, 0.50, 0.98), Color(0.88, 0.84, 1.0, 0.98), 2, 10))
+	_style_menu_button(
+		_history_btn,
+		Color(0.19, 0.19, 0.36, 0.94), Color(0.68, 0.62, 0.94, 0.85),
+		Color(0.27, 0.27, 0.48, 0.98), Color(0.88, 0.84, 1.0, 0.98)
+	)
 	_history_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
 		_show_history_screen()
 	)
 	vbox.add_child(_history_btn)
 
-	# Option 4: Settings
+	# Option 4: Settings (Obsidian-Steel)
 	_title_settings_btn = Button.new()
 	_title_settings_btn.name = "SettingsBtn"
 	_title_settings_btn.custom_minimum_size = Vector2(0, 44)
@@ -339,13 +417,16 @@ func _build_title_screen() -> void:
 	)
 	vbox.add_child(_title_settings_btn)
 
-	# Option 5: Quit (hidden on Web/HTML5)
+	# Option 5: Quit (Crimson Velvet, hidden on Web/HTML5)
 	_quit_btn = Button.new()
 	_quit_btn.name = "QuitGameBtn"
 	_quit_btn.custom_minimum_size = Vector2(0, 44)
 	_quit_btn.add_theme_font_size_override("font_size", 17)
-	_quit_btn.add_theme_stylebox_override("normal", _make_box(Color(0.28, 0.14, 0.18, 0.95), Color(0.75, 0.36, 0.42, 0.85), 2, 10))
-	_quit_btn.add_theme_stylebox_override("hover", _make_box(Color(0.42, 0.18, 0.22, 0.98), Color(1.0, 0.52, 0.52, 0.95), 2, 10))
+	_style_menu_button(
+		_quit_btn,
+		Color(0.30, 0.12, 0.16, 0.94), Color(0.82, 0.38, 0.44, 0.86),
+		Color(0.44, 0.16, 0.22, 0.98), Color(1.0, 0.56, 0.56, 0.98)
+	)
 	_quit_btn.visible = not OS.has_feature("web")
 	_quit_btn.pressed.connect(func() -> void:
 		_sfx.play("click")
@@ -353,26 +434,57 @@ func _build_title_screen() -> void:
 	)
 	vbox.add_child(_quit_btn)
 
+	# Framed Best-Stage Records Pill
+	var rec_pill := PanelContainer.new()
+	rec_pill.add_theme_stylebox_override("panel", _make_box(Color(0.04, 0.05, 0.10, 0.72), Color(0.82, 0.68, 0.34, 0.36), 1, 10, 12, 7))
+	vbox.add_child(rec_pill)
+
 	_records_label = Label.new()
 	_records_label.name = "RecordsLabel"
 	_records_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_records_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_records_label.add_theme_font_size_override("font_size", 12)
-	_records_label.add_theme_color_override("font_color", Color(0.76, 0.78, 0.88))
-	vbox.add_child(_records_label)
+	_records_label.add_theme_color_override("font_color", Color(0.84, 0.84, 0.92))
+	rec_pill.add_child(_records_label)
 
-	# Subtle bottom-right version label
+	# Top-right Quick Language Switcher Pill (1-click ZH / EN / JA)
+	_title_lang_btn = Button.new()
+	_title_lang_btn.name = "TitleLangBtn"
+	_title_lang_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_title_lang_btn.offset_left = -152
+	_title_lang_btn.offset_right = -18
+	_title_lang_btn.offset_top = 16
+	_title_lang_btn.offset_bottom = 52
+	_title_lang_btn.add_theme_font_size_override("font_size", 14)
+	_style_menu_button(
+		_title_lang_btn,
+		Color(0.09, 0.11, 0.22, 0.84), Color(0.88, 0.74, 0.36, 0.78),
+		Color(0.16, 0.20, 0.36, 0.94), Color(1.0, 0.88, 0.48, 0.98)
+	)
+	_title_lang_btn.pressed.connect(func() -> void:
+		_sfx.play("click")
+		var new_lang := I18n.cycle_lang()
+		_settings_state["language"] = new_lang
+		_apply_and_save_settings()
+		_refresh_all_ui_text()
+		_arena.refresh_locale_texts()
+	)
+	_title_panel.add_child(_title_lang_btn)
+
+	# Subtle bottom-left version label (avoids itch.io bottom-right fullscreen button!)
 	_version_label = Label.new()
 	_version_label.name = "VersionLabel"
 	_version_label.text = "PowerTower %s" % LevelData.APP_VERSION
-	_version_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_version_label.offset_left = -220
-	_version_label.offset_right = -16
+	_version_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_version_label.offset_left = 18
+	_version_label.offset_right = 240
 	_version_label.offset_top = -34
 	_version_label.offset_bottom = -10
-	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_version_label.add_theme_font_size_override("font_size", 13)
-	_version_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.88, 0.75))
+	_version_label.add_theme_color_override("font_color", Color(0.82, 0.84, 0.94, 0.82))
+	_version_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.10, 0.85))
+	_version_label.add_theme_constant_override("outline_size", 3)
 	_title_panel.add_child(_version_label)
 
 
@@ -420,7 +532,7 @@ func _build_difficulty_screen() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(860, 0)
-	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.10, 0.18, 0.95), Color(0.85, 0.72, 0.34, 0.9), 3, 16, 28, 22))
+	card.add_theme_stylebox_override("panel", _make_box(Color(0.07, 0.08, 0.15, 0.90), Color(0.90, 0.75, 0.36, 0.90), 2, 18, 28, 22, 22, Color(0.0, 0.0, 0.05, 0.68)))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -660,7 +772,7 @@ func _build_history_screen() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(940, 560)
-	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.10, 0.18, 0.96), Color(0.68, 0.64, 0.94, 0.92), 3, 16, 26, 22))
+	card.add_theme_stylebox_override("panel", _make_box(Color(0.07, 0.08, 0.15, 0.92), Color(0.72, 0.66, 0.96, 0.90), 2, 18, 26, 22, 22, Color(0.0, 0.0, 0.05, 0.68)))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -856,7 +968,7 @@ func _build_settings_overlay() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(560, 0)
-	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.10, 0.18, 0.97), Color(0.74, 0.80, 0.96, 0.9), 3, 16, 30, 24))
+	card.add_theme_stylebox_override("panel", _make_box(Color(0.07, 0.08, 0.15, 0.95), Color(0.78, 0.82, 0.98, 0.88), 2, 18, 30, 24, 24, Color(0.0, 0.0, 0.05, 0.72)))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -1172,7 +1284,7 @@ func _build_rules_overlay() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(640, 0)
-	card.add_theme_stylebox_override("panel", _make_box(Color(0.09, 0.11, 0.19, 0.97), Color(0.95, 0.78, 0.34, 0.95), 3, 16, 30, 24))
+	card.add_theme_stylebox_override("panel", _make_box(Color(0.07, 0.09, 0.16, 0.96), Color(0.95, 0.78, 0.34, 0.95), 2, 18, 30, 24, 24, Color(0.0, 0.0, 0.05, 0.72)))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -1406,7 +1518,7 @@ func _build_modal_overlay() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(540, 0)
-	card.add_theme_stylebox_override("panel", _make_box(Color(0.10, 0.11, 0.19, 0.97), Color(0.95, 0.78, 0.32), 3, 14, 30, 26))
+	card.add_theme_stylebox_override("panel", _make_box(Color(0.08, 0.09, 0.16, 0.96), Color(0.95, 0.78, 0.32), 2, 18, 30, 26, 24, Color(0.0, 0.0, 0.05, 0.72)))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
@@ -1459,6 +1571,8 @@ func _build_modal_overlay() -> void:
 func _refresh_all_ui_text() -> void:
 	# Title screen
 	_title_heading.text = I18n.tr_key("game_title")
+	_title_subtitle.text = I18n.tr_key("game_subtitle")
+	_title_lang_btn.text = I18n.get_lang_label() + " ▶"
 	_start_btn.text = I18n.tr_key("btn_start")
 	_continue_btn.text = I18n.tr_key("btn_continue")
 	_history_btn.text = I18n.tr_key("btn_history")
